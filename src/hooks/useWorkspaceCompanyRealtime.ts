@@ -3,6 +3,16 @@ import { useCompanyStore } from '../store/companyStore';
 import { fetchWorkspaceNoteById } from '../sync/workspaceContentSync';
 import { subscribeCompanyWorkspace } from '../sync/workspaceCompanyRealtime';
 
+let workspaceTreeRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+
+function scheduleWorkspaceTreeRefresh() {
+  if (workspaceTreeRefreshTimer) clearTimeout(workspaceTreeRefreshTimer);
+  workspaceTreeRefreshTimer = setTimeout(() => {
+    workspaceTreeRefreshTimer = null;
+    void useCompanyStore.getState().refreshCompanies();
+  }, 2000);
+}
+
 /** Push teammate workspace edits into the local company store. */
 export function useWorkspaceCompanyRealtime(enabled: boolean) {
   const companyIdKey = useCompanyStore((s) =>
@@ -22,9 +32,14 @@ export function useWorkspaceCompanyRealtime(enabled: boolean) {
       subscribeCompanyWorkspace(companyId, {
         onCompanyChange: (company) => store().applyRemoteCompany(company),
         onCompanyRemoved: (id) => store().removeRemoteCompany(id),
-        onFolderUpsert: (folder) => store().applyRemoteWorkspaceFolder(folder),
-        onFolderDelete: (folderId, folderCompanyId) =>
-          store().removeRemoteWorkspaceFolder(folderId, folderCompanyId),
+        onFolderUpsert: (folder) => {
+          store().applyRemoteWorkspaceFolder(folder);
+          scheduleWorkspaceTreeRefresh();
+        },
+        onFolderDelete: (folderId, folderCompanyId) => {
+          store().removeRemoteWorkspaceFolder(folderId, folderCompanyId);
+          scheduleWorkspaceTreeRefresh();
+        },
         onTaskUpsert: (task) => store().applyRemoteWorkspaceTask(task),
         onTaskDelete: (taskId, folderId) => store().removeRemoteWorkspaceTask(taskId, folderId),
         onNoteChange: (noteId) => {

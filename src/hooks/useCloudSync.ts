@@ -52,6 +52,7 @@ export function useCloudSync() {
       if (now - lastFocusPull.current < 120_000) return;
       lastFocusPull.current = now;
       void pullRemoteSync(userId);
+      void useCompanyStore.getState().refreshCompanies();
       const ws = parseWorkspaceFolderSelectionId(useStore.getState().selectedFolderId);
       if (ws) void useCompanyStore.getState().loadFolderContent(ws.folderId);
     };
@@ -68,4 +69,12 @@ export function useCloudSync() {
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, [authLoading, userId, pullRemoteSync]);
+
+  useEffect(() => {
+    if (authLoading || !userId) return;
+    const id = setInterval(() => {
+      void useCompanyStore.getState().refreshCompanies();
+    }, 90_000);
+    return () => clearInterval(id);
+  }, [authLoading, userId]);
 }

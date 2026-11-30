@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Loader2, RefreshCw, Upload } from 'lucide-react';
 import { useAuthStore } from '../store/authStore';
 import { useStore } from '../store/useStore';
+import { useCompanyStore } from '../store/companyStore';
 import { isCloudOnlyMode, isSupabaseConfigured } from '../sync/supabaseClient';
 import type { SyncStatus } from '../sync/types';
 import { AuthPendingEmailPanel } from './AuthPendingEmailPanel';
@@ -70,7 +71,8 @@ export function SyncAccountSection() {
     setUploadMessage(null);
     try {
       await pullRemoteSync(undefined, { force: true });
-      setUploadMessage('Synced latest notes from the cloud.');
+      await useCompanyStore.getState().refreshCompanies();
+      setUploadMessage('Synced your notes and workspace folders from the cloud.');
     } catch (err) {
       setUploadMessage(err instanceof Error ? err.message : 'Sync failed');
     } finally {
