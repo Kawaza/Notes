@@ -105,6 +105,11 @@ async function writeOpaqueIconFromMaster(master, outPath, size) {
 const lightSource = await prepareSource(false);
 const darkSource = await prepareSource(true);
 
+/** `light` files = bright glyph (dark taskbars); `dark` files = dark glyph (light taskbars). */
+function brandSourceForFileTheme(theme) {
+  return theme === 'light' ? darkSource : lightSource;
+}
+
 async function writeTaskbarIco(source, outPath) {
   const sizes = [16, 32, 48, 256];
   const bufs = await Promise.all(
@@ -120,7 +125,7 @@ async function writeTaskbarIco(source, outPath) {
 
 for (const palette of Object.keys(PALETTE_PRIMARY)) {
   for (const theme of Object.keys(PALETTE_PRIMARY[palette])) {
-    const source = theme === 'dark' ? darkSource : lightSource;
+    const source = brandSourceForFileTheme(theme);
     const base = path.join(iconsDir, `${palette}-${theme}`);
     await writeIcon(source, `${base}-16.png`, 16);
     await writeIcon(source, `${base}-32.png`, 32);
@@ -132,15 +137,9 @@ for (const palette of Object.keys(PALETTE_PRIMARY)) {
 await writeIcon(lightSource, path.join(iconsDir, 'icon.png'), 256);
 await writeIcon(darkSource, path.join(buildDir, 'icon.png'), 512);
 await writeIcon(darkSource, path.join(iconsDir, 'window-icon.png'), 256);
-const taskbarIcoSizes = await Promise.all(
-  [256, 48, 32, 16].map(async (size) => {
-    return sharp(darkSource)
-      .resize(size, size, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
-      .png()
-      .toBuffer();
-  }),
-);
-fs.writeFileSync(path.join(buildDir, 'icon.ico'), await toIco(taskbarIcoSizes));
+await writeTaskbarIco(darkSource, path.join(buildDir, 'icon-light.ico'));
+await writeTaskbarIco(lightSource, path.join(buildDir, 'icon-dark.ico'));
+fs.copyFileSync(path.join(buildDir, 'icon-light.ico'), path.join(buildDir, 'icon.ico'));
 await writeIcon(lightSource, path.join(publicDir, 'favicon.png'), 512);
 await writeIcon(darkSource, path.join(publicDir, 'favicon-dark.png'), 512);
 await writeIcon(lightSource, path.join(publicDir, 'logo-icon.png'), 512);

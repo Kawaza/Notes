@@ -1,6 +1,6 @@
 import type { TrayIconContrast } from '../types';
 
-/** Tray file theme: light = white glyph, dark = dark glyph. */
+/** Maps setting to icon file suffix (`*-light.ico` = bright on dark taskbars). */
 export function trayIconFileTheme(
   contrast: TrayIconContrast | undefined,
   osTaskbarUsesDarkColors: boolean,
