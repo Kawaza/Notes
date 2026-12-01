@@ -245,6 +245,11 @@ declare global {
         theme: Theme,
         trayContrast?: TrayIconContrast,
       ) => Promise<void>;
+      getDesktopBrandPrefs?: () => Promise<{
+        colorPalette: string;
+        theme: Theme;
+        trayIconContrast: TrayIconContrast;
+      }>;
       onUpdateEvent: (
         callback: (event: {
           type: string;

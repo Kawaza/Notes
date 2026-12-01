@@ -105,6 +105,19 @@ async function writeOpaqueIconFromMaster(master, outPath, size) {
 const lightSource = await prepareSource(false);
 const darkSource = await prepareSource(true);
 
+async function writeTaskbarIco(source, outPath) {
+  const sizes = [16, 32, 48, 256];
+  const bufs = await Promise.all(
+    sizes.map((size) =>
+      sharp(source)
+        .resize(size, size, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
+        .png()
+        .toBuffer(),
+    ),
+  );
+  fs.writeFileSync(outPath, await toIco(bufs));
+}
+
 for (const palette of Object.keys(PALETTE_PRIMARY)) {
   for (const theme of Object.keys(PALETTE_PRIMARY[palette])) {
     const source = theme === 'dark' ? darkSource : lightSource;
@@ -112,6 +125,7 @@ for (const palette of Object.keys(PALETTE_PRIMARY)) {
     await writeIcon(source, `${base}-16.png`, 16);
     await writeIcon(source, `${base}-32.png`, 32);
     await writeIcon(source, `${base}-256.png`, 256);
+    await writeTaskbarIco(source, `${base}.ico`);
   }
 }
 

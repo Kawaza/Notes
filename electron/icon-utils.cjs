@@ -44,6 +44,9 @@ function getTrayIcon(palette, theme) {
 }
 
 function getWindowIcon(palette, contrastTheme) {
+  const ico = loadIconFromFile(`${palette}-${contrastTheme}.ico`);
+  if (ico && !ico.isEmpty()) return ico;
+
   return getBrandIcon(palette, contrastTheme, 256) ?? loadIconFromSvg('#6366f1', 256);
 }
 

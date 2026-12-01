@@ -193,6 +193,26 @@ interface Store extends AppData {
   openNoteByTitle: (title: string) => boolean;
 }
 
+const TRAY_ICON_CONTRAST_KEY = 'dino-tray-icon-contrast';
+
+async function resolveTrayIconContrastForDesktop(
+  fromData: TrayIconContrast | undefined,
+): Promise<TrayIconContrast> {
+  if (typeof window === 'undefined' || !window.electronAPI?.isElectron) {
+    return fromData === 'light' || fromData === 'dark' ? fromData : 'auto';
+  }
+  const fromLs = localStorage.getItem(TRAY_ICON_CONTRAST_KEY);
+  if (fromLs === 'light' || fromLs === 'dark' || fromLs === 'auto') return fromLs;
+  try {
+    const prefs = await window.electronAPI.getDesktopBrandPrefs?.();
+    const c = prefs?.trayIconContrast;
+    if (c === 'light' || c === 'dark' || c === 'auto') return c;
+  } catch {
+    /* main process may not be ready */
+  }
+  return fromData === 'light' || fromData === 'dark' ? fromData : 'auto';
+}
+
 /** Local-only fields: never overwritten by cloud merge. */
 function deviceLocalFromAppData(data: Partial<AppData>): Partial<AppData> {
   return {
@@ -683,7 +703,10 @@ export const useStore = create<Store>((set, get) => ({
         if (sizeProbe.totalBytes > MAX_SYNC_BYTES) {
           notes = await optimizeNotesForSync(notes);
         }
-        finishHydrated({ ...migrated, notes });
+        const trayIconContrast = await resolveTrayIconContrastForDesktop(
+          migrated.trayIconContrast as TrayIconContrast | undefined,
+        );
+        finishHydrated({ ...migrated, notes, trayIconContrast });
         if (!isStale()) {
           await saveLocalRaw(getPersistableData(get()));
         }
@@ -1091,6 +1114,9 @@ export const useStore = create<Store>((set, get) => ({
 
   setTrayIconContrast: (trayIconContrast) => {
     set({ trayIconContrast });
+    if (typeof window !== 'undefined' && window.electronAPI?.isElectron) {
+      localStorage.setItem(TRAY_ICON_CONTRAST_KEY, trayIconContrast);
+    }
     scheduleSave(get);
     if (get().hydrated) void get().persistLocal();
   },

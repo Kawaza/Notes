@@ -74,7 +74,44 @@ function getDataPath() {
   return path.join(app.getPath('userData'), 'notes-data.json');
 }
 
+function getBrandPrefsPath() {
+  return path.join(app.getPath('userData'), 'brand-prefs.json');
+}
+
+function writeBrandPrefsToDisk() {
+  try {
+    const dataPath = getBrandPrefsPath();
+    const json = JSON.stringify(
+      {
+        colorPalette: brandPalette,
+        theme: brandTheme,
+        trayIconContrast,
+      },
+      null,
+      2,
+    );
+    fs.mkdirSync(path.dirname(dataPath), { recursive: true });
+    fs.writeFileSync(dataPath, json, 'utf-8');
+  } catch (err) {
+    console.warn('Could not save brand prefs:', err);
+  }
+}
+
 function readBrandPrefsFromDisk() {
+  try {
+    const prefsPath = getBrandPrefsPath();
+    if (fs.existsSync(prefsPath)) {
+      const prefs = JSON.parse(fs.readFileSync(prefsPath, 'utf-8'));
+      if (typeof prefs.colorPalette === 'string') brandPalette = prefs.colorPalette;
+      if (prefs.theme === 'light' || prefs.theme === 'dark') brandTheme = prefs.theme;
+      const c = prefs.trayIconContrast;
+      if (c === 'auto' || c === 'light' || c === 'dark') trayIconContrast = c;
+      return;
+    }
+  } catch (err) {
+    console.warn('Could not read brand-prefs.json:', err);
+  }
+
   try {
     const dataPath = getDataPath();
     if (!fs.existsSync(dataPath)) return;
@@ -84,8 +121,17 @@ function readBrandPrefsFromDisk() {
     const c = data.trayIconContrast;
     if (c === 'auto' || c === 'light' || c === 'dark') trayIconContrast = c;
   } catch (err) {
-    console.warn('Could not read brand prefs from disk:', err);
+    console.warn('Could not read brand prefs from notes data:', err);
   }
+}
+
+function syncBrandPrefsFromAppData(data) {
+  if (!data || typeof data !== 'object') return;
+  if (typeof data.colorPalette === 'string') brandPalette = data.colorPalette;
+  if (data.theme === 'light' || data.theme === 'dark') brandTheme = data.theme;
+  const c = data.trayIconContrast;
+  if (c === 'auto' || c === 'light' || c === 'dark') trayIconContrast = c;
+  writeBrandPrefsToDisk();
 }
 
 function getBackupPath() {
@@ -143,6 +189,7 @@ function applyBrandIcons() {
       mainWindow.setIcon(windowIcon);
     }
   }
+  writeBrandPrefsToDisk();
 }
 
 function createTrayIcon() {
@@ -279,6 +326,9 @@ function createWindow() {
     }
   });
 
+  mainWindow.on('show', () => applyBrandIcons());
+  mainWindow.once('ready-to-show', () => applyBrandIcons());
+
   // Allow NSIS installer / auto-updater to replace the app (Squirrel.Windows / electron-updater)
   if (process.platform === 'win32') {
     process.on('message', (message) => {
@@ -358,7 +408,9 @@ ipcMain.handle('save-data', (_event, data) => {
 
 ipcMain.on('save-data-sync', (event, data) => {
   try {
-    event.returnValue = saveDataToDisk(data);
+    const ok = saveDataToDisk(data);
+    syncBrandPrefsFromAppData(data);
+    event.returnValue = ok;
   } catch (err) {
     console.error('Failed to save notes data (sync):', err);
     event.returnValue = false;
@@ -407,6 +459,11 @@ ipcMain.handle('set-brand-icons', (_event, { palette, theme, trayContrast }) => 
   }
   applyBrandIcons();
 });
+ipcMain.handle('get-desktop-brand-prefs', () => ({
+  colorPalette: brandPalette,
+  theme: brandTheme,
+  trayIconContrast,
+}));
 ipcMain.handle('get-app-version', () => app.getVersion());
 ipcMain.handle('open-external', (_event, url) => {
   if (typeof url === 'string' && (url.startsWith('http://') || url.startsWith('https://'))) {

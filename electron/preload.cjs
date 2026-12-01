@@ -16,6 +16,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   installUpdate: () => ipcRenderer.invoke('install-update'),
   setBrandIcons: (palette, theme, trayContrast) =>
     ipcRenderer.invoke('set-brand-icons', { palette, theme, trayContrast }),
+  getDesktopBrandPrefs: () => ipcRenderer.invoke('get-desktop-brand-prefs'),
   onUpdateEvent: (callback) => {
     const listener = (_event, payload) => callback(payload);
     ipcRenderer.on('update-event', listener);
