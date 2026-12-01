@@ -30,6 +30,7 @@ let brandTheme = 'light';
 let trayIconContrast = 'auto';
 /** @type {string | null} */
 let pendingExeIconPatch = null;
+let taskbarIconPatchJobScheduled = false;
 
 const AUTH_CALLBACK_PREFIX = 'notes://';
 
@@ -165,13 +166,13 @@ function requestQuitAfterFlush() {
     setTimeout(() => {
       if (quitAfterFlush && !getIsInstallingUpdate()) {
         quitAfterFlush = false;
-        launchExeIconPatcherAfterExit();
+        scheduleTaskbarIconPatchJob(false);
         app.exit(0);
       }
     }, 2000);
     return;
   }
-  launchExeIconPatcherAfterExit();
+  scheduleTaskbarIconPatchJob(false);
   app.exit(0);
 }
 
@@ -190,46 +191,68 @@ function brandIcoPath(palette, contrastTheme) {
   return path.join(iconsDirectory(), `default-${contrastTheme}.ico`);
 }
 
-function patchScriptPath() {
-  if (app.isPackaged) {
-    return path.join(process.resourcesPath, 'app.asar.unpacked', 'electron', 'exe-icon-patch-headless.cjs');
+function rceditBinaryPath() {
+  const resources = process.resourcesPath;
+  const candidates = [
+    path.join(resources, 'app.asar.unpacked', 'electron', 'vendor', 'rcedit-x64.exe'),
+    path.join(resources, 'app.asar.unpacked', 'node_modules', 'rcedit', 'bin', 'rcedit-x64.exe'),
+    path.join(__dirname, 'vendor', 'rcedit-x64.exe'),
+  ];
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) return candidate;
   }
-  return path.join(__dirname, 'exe-icon-patch-headless.cjs');
+  return null;
 }
 
 /**
- * Windows (installed): taskbar button uses the icon embedded in Dino.exe — not BrowserWindow.setIcon.
- * spawn a headless Node process (ELECTRON_RUN_AS_NODE) to rcedit the exe after we exit.
+ * Windows (installed): taskbar uses the icon in Dino.exe. Wait until we exit, patch with rcedit, relaunch.
  */
-function scheduleRelaunchDino(delaySeconds = 6) {
-  const exe = process.execPath;
-  const quoted = `"${exe.replace(/"/g, '\\"')}"`;
-  const cmd = `timeout /t ${delaySeconds} /nobreak >nul && start "" ${quoted}`;
-  try {
-    spawn('cmd.exe', ['/c', cmd], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
-  } catch (err) {
-    console.warn('Could not schedule Dino relaunch:', err);
-  }
-}
-
-function launchExeIconPatcherAfterExit() {
+function scheduleTaskbarIconPatchJob(relaunch = true) {
   if (process.platform !== 'win32' || !app.isPackaged || !pendingExeIconPatch) return;
-  const script = patchScriptPath();
-  if (!fs.existsSync(script) || !fs.existsSync(pendingExeIconPatch)) {
-    console.warn('Taskbar icon patch skipped — missing script or ico', script, pendingExeIconPatch);
+  if (taskbarIconPatchJobScheduled) return;
+  const rceditBin = rceditBinaryPath();
+  if (!rceditBin || !fs.existsSync(pendingExeIconPatch)) {
+    console.warn('Taskbar icon patch skipped — missing rcedit or ico', rceditBin, pendingExeIconPatch);
     return;
   }
-  const logDir = app.getPath('userData');
+  taskbarIconPatchJobScheduled = true;
+  const logPath = path.join(app.getPath('userData'), 'taskbar-icon-patch.log');
+  const psPath = path.join(app.getPath('userData'), 'dino-patch-taskbar-icon.ps1');
+  const psEscape = (s) => s.replace(/'/g, "''");
+  const ps = `
+$log = '${psEscape(logPath)}'
+$rcedit = '${psEscape(rceditBin)}'
+$exe = '${psEscape(process.execPath)}'
+$ico = '${psEscape(pendingExeIconPatch)}'
+$relaunch = ${relaunch ? '$true' : '$false'}
+Add-Content -Path $log -Value ("{0} patch job started" -f (Get-Date -Format o))
+Start-Sleep -Seconds 8
+$ok = $false
+for ($i = 0; $i -lt 45; $i++) {
+  $p = Start-Process -FilePath $rcedit -ArgumentList @($exe, '--set-icon', $ico) -Wait -PassThru -WindowStyle Hidden
+  if ($p.ExitCode -eq 0) {
+    Add-Content -Path $log -Value ("{0} ok exe={1} ico={2}" -f (Get-Date -Format o), $exe, $ico)
+    $ok = $true
+    break
+  }
+  Add-Content -Path $log -Value ("{0} retry {1} exit={2}" -f (Get-Date -Format o), $i, $p.ExitCode)
+  Start-Sleep -Seconds 2
+}
+if (-not $ok) {
+  Add-Content -Path $log -Value ("{0} failed after retries" -f (Get-Date -Format o))
+}
+if ($relaunch) { Start-Process -FilePath $exe }
+`;
   try {
-    const child = spawn(process.execPath, [script, process.execPath, pendingExeIconPatch, logDir], {
-      detached: true,
-      stdio: 'ignore',
-      windowsHide: true,
-      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
-    });
-    child.unref();
+    fs.writeFileSync(psPath, ps.trim() + '\r\n', 'utf8');
+    spawn(
+      'powershell.exe',
+      ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', psPath],
+      { detached: true, stdio: 'ignore', windowsHide: true },
+    ).unref();
   } catch (err) {
-    console.warn('Could not schedule taskbar icon patch:', err);
+    taskbarIconPatchJobScheduled = false;
+    console.warn('Could not schedule taskbar icon patch job:', err);
   }
 }
 
@@ -546,8 +569,7 @@ ipcMain.handle('apply-taskbar-icon-and-restart', async () => {
     mainWindow.webContents.send('flush-save');
     await waitForRendererFlush().catch(() => {});
   }
-  scheduleRelaunchDino(7);
-  launchExeIconPatcherAfterExit();
+  scheduleTaskbarIconPatchJob(true);
   if (tray) {
     tray.destroy();
     tray = null;
@@ -595,6 +617,8 @@ if (gotTheLock) {
   });
 
   app.on('will-quit', () => {
-    if (!getIsInstallingUpdate()) launchExeIconPatcherAfterExit();
+    if (!getIsInstallingUpdate() && !taskbarIconPatchJobScheduled) {
+      scheduleTaskbarIconPatchJob(false);
+    }
   });
 }
