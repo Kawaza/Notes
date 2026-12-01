@@ -1,7 +1,7 @@
 {
   "name": "notes",
   "private": true,
-  "version": "2.0.26",
+  "version": "2.0.27",
   "description": "A clean, local note-taking app with folders, calendar, and code blocks",
   "author": "Kawaza",
   "repository": {
@@ -41,7 +41,7 @@
     "asarUnpack": [
       "electron/icons/**/*.ico",
       "electron/exe-icon-patch-headless.cjs",
-      "node_modules/rcedit/**"
+      "electron/vendor/**"
     ],
     "files": [
       "dist/**/*",

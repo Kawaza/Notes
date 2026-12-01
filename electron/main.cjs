@@ -201,7 +201,18 @@ function patchScriptPath() {
  * Windows (installed): taskbar button uses the icon embedded in Dino.exe — not BrowserWindow.setIcon.
  * spawn a headless Node process (ELECTRON_RUN_AS_NODE) to rcedit the exe after we exit.
  */
-function launchExeIconPatcherAfterExit(relaunchAfterPatch = false) {
+function scheduleRelaunchDino(delaySeconds = 6) {
+  const exe = process.execPath;
+  const quoted = `"${exe.replace(/"/g, '\\"')}"`;
+  const cmd = `timeout /t ${delaySeconds} /nobreak >nul && start "" ${quoted}`;
+  try {
+    spawn('cmd.exe', ['/c', cmd], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+  } catch (err) {
+    console.warn('Could not schedule Dino relaunch:', err);
+  }
+}
+
+function launchExeIconPatcherAfterExit() {
   if (process.platform !== 'win32' || !app.isPackaged || !pendingExeIconPatch) return;
   const script = patchScriptPath();
   if (!fs.existsSync(script) || !fs.existsSync(pendingExeIconPatch)) {
@@ -210,20 +221,12 @@ function launchExeIconPatcherAfterExit(relaunchAfterPatch = false) {
   }
   const logDir = app.getPath('userData');
   try {
-    const child = spawn(
-      process.execPath,
-      [script, process.execPath, pendingExeIconPatch, logDir],
-      {
-        detached: true,
-        stdio: 'ignore',
-        windowsHide: true,
-        env: {
-          ...process.env,
-          ELECTRON_RUN_AS_NODE: '1',
-          ...(relaunchAfterPatch ? { DINO_RELAUNCH_AFTER_PATCH: '1' } : {}),
-        },
-      },
-    );
+    const child = spawn(process.execPath, [script, process.execPath, pendingExeIconPatch, logDir], {
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: true,
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+    });
     child.unref();
   } catch (err) {
     console.warn('Could not schedule taskbar icon patch:', err);
@@ -543,7 +546,8 @@ ipcMain.handle('apply-taskbar-icon-and-restart', async () => {
     mainWindow.webContents.send('flush-save');
     await waitForRendererFlush().catch(() => {});
   }
-  launchExeIconPatcherAfterExit(true);
+  scheduleRelaunchDino(7);
+  launchExeIconPatcherAfterExit();
   if (tray) {
     tray.destroy();
     tray = null;

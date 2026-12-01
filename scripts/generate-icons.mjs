@@ -140,6 +140,13 @@ await writeIcon(darkSource, path.join(iconsDir, 'window-icon.png'), 256);
 await writeTaskbarIco(darkSource, path.join(buildDir, 'icon-light.ico'));
 await writeTaskbarIco(lightSource, path.join(buildDir, 'icon-dark.ico'));
 fs.copyFileSync(path.join(buildDir, 'icon-light.ico'), path.join(buildDir, 'icon.ico'));
+
+const vendorDir = path.join(root, 'electron', 'vendor');
+const rceditSrc = path.join(root, 'node_modules', 'rcedit', 'bin', 'rcedit-x64.exe');
+if (fs.existsSync(rceditSrc)) {
+  fs.mkdirSync(vendorDir, { recursive: true });
+  fs.copyFileSync(rceditSrc, path.join(vendorDir, 'rcedit-x64.exe'));
+}
 await writeIcon(lightSource, path.join(publicDir, 'favicon.png'), 512);
 await writeIcon(darkSource, path.join(publicDir, 'favicon-dark.png'), 512);
 await writeIcon(lightSource, path.join(publicDir, 'logo-icon.png'), 512);
