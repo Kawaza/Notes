@@ -11,6 +11,7 @@ const {
 } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const { spawn } = require('child_process');
 const { setupAutoUpdater, onRendererReady, checkForUpdates, downloadUpdate, installUpdate, waitForRendererFlush, resolvePendingFlush, getIsInstallingUpdate } = require('./update.cjs');
 const { getTrayIcon, getWindowIcon } = require('./icon-utils.cjs');
 
@@ -27,6 +28,8 @@ let brandPalette = 'default';
 let brandTheme = 'light';
 /** @type {'auto' | 'light' | 'dark'} */
 let trayIconContrast = 'auto';
+/** @type {string | null} */
+let pendingExeIconPatch = null;
 
 const AUTH_CALLBACK_PREFIX = 'notes://';
 
@@ -162,12 +165,54 @@ function requestQuitAfterFlush() {
     setTimeout(() => {
       if (quitAfterFlush && !getIsInstallingUpdate()) {
         quitAfterFlush = false;
+        launchExeIconPatcherAfterExit();
         app.exit(0);
       }
     }, 2000);
     return;
   }
+  launchExeIconPatcherAfterExit();
   app.exit(0);
+}
+
+function iconsDirectory() {
+  if (app.isPackaged) {
+    return path.join(process.resourcesPath, 'app.asar.unpacked', 'electron', 'icons');
+  }
+  return path.join(__dirname, 'icons');
+}
+
+function brandIcoPath(palette, contrastTheme) {
+  const file = path.join(iconsDirectory(), `${palette}-${contrastTheme}.ico`);
+  if (fs.existsSync(file)) return file;
+  const fallback = path.join(__dirname, 'icons', `${palette}-${contrastTheme}.ico`);
+  if (fs.existsSync(fallback)) return fallback;
+  return path.join(iconsDirectory(), `default-${contrastTheme}.ico`);
+}
+
+function patchScriptPath() {
+  if (app.isPackaged) {
+    return path.join(process.resourcesPath, 'app.asar.unpacked', 'electron', 'patch-exe-icon.cjs');
+  }
+  return path.join(__dirname, 'patch-exe-icon.cjs');
+}
+
+/** Queue a post-quit rcedit — Windows taskbar uses the .exe icon, not setIcon, when installed. */
+function launchExeIconPatcherAfterExit() {
+  if (!app.isPackaged || !pendingExeIconPatch) return;
+  const script = patchScriptPath();
+  if (!fs.existsSync(script) || !fs.existsSync(pendingExeIconPatch)) return;
+  try {
+    const child = spawn(process.execPath, [script, process.execPath, pendingExeIconPatch], {
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: true,
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+    });
+    child.unref();
+  } catch (err) {
+    console.warn('Could not schedule taskbar icon patch:', err);
+  }
 }
 
 /** Tray PNG suffix: `light` = white logo, `dark` = dark logo (for light taskbars). */
@@ -183,11 +228,12 @@ function applyBrandIcons() {
   if (tray && !trayIcon.isEmpty()) {
     tray.setImage(trayIcon);
   }
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    const windowIcon = getWindowIcon(brandPalette, contrastTheme);
-    if (!windowIcon.isEmpty()) {
-      mainWindow.setIcon(windowIcon);
-    }
+  const icoPath = brandIcoPath(brandPalette, contrastTheme);
+  if (mainWindow && !mainWindow.isDestroyed() && fs.existsSync(icoPath)) {
+    mainWindow.setIcon(icoPath);
+  }
+  if (app.isPackaged && fs.existsSync(icoPath)) {
+    pendingExeIconPatch = icoPath;
   }
   writeBrandPrefsToDisk();
 }
@@ -219,7 +265,10 @@ function createWindow() {
     minHeight: 600,
     show: false,
     title: 'Dino',
-    icon: getWindowIcon(brandPalette, trayIconTheme()),
+    icon: (() => {
+      const ico = brandIcoPath(brandPalette, trayIconTheme());
+      return fs.existsSync(ico) ? ico : getWindowIcon(brandPalette, trayIconTheme());
+    })(),
     backgroundColor: '#ffffff',
     autoHideMenuBar: true,
     webPreferences: {
@@ -501,5 +550,9 @@ if (gotTheLock) {
     if (quitAfterFlush) return;
     e.preventDefault();
     requestQuitAfterFlush();
+  });
+
+  app.on('will-quit', () => {
+    if (!getIsInstallingUpdate()) launchExeIconPatcherAfterExit();
   });
 }

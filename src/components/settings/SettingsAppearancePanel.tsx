@@ -148,9 +148,10 @@ export function SettingsAppearancePanel() {
           <div>
             <p className="text-sm font-medium mb-2 text-foreground">Taskbar & tray icon</p>
             <p className="text-xs text-muted-foreground mb-3">
-              Changes the tray icon and the taskbar button while Dino is open. Auto follows Windows;
-              use Light on dark taskbars and Dark on light taskbars. Pinned shortcuts may still use the
-              installer icon until you repin.
+              Updates the overflow tray icon immediately. On Windows, the main taskbar button uses the
+              app .exe icon — after you change this, use <span className="font-medium">Tray → Quit</span>,
+              then reopen Dino once so the taskbar tile can update. Light = white logo (dark taskbars);
+              Dark = dark logo (light taskbars).
             </p>
             <div className="grid grid-cols-3 gap-3">
               {(

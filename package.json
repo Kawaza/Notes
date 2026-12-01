@@ -1,7 +1,7 @@
 {
   "name": "notes",
   "private": true,
-  "version": "2.0.23",
+  "version": "2.0.24",
   "description": "A clean, local note-taking app with folders, calendar, and code blocks",
   "author": "Kawaza",
   "repository": {
@@ -37,6 +37,10 @@
         "from": "build/desktop-icon.ico",
         "to": "desktop-icon.ico"
       }
+    ],
+    "asarUnpack": [
+      "electron/icons/**/*.ico",
+      "electron/patch-exe-icon.cjs"
     ],
     "files": [
       "dist/**/*",
@@ -115,6 +119,7 @@
     "simple-icons": "^16.26.0",
     "turndown": "^7.2.4",
     "turndown-plugin-gfm": "^1.0.2",
+    "rcedit": "^5.0.2",
     "uuid": "^14.0.1",
     "zustand": "^5.0.14"
   },
@@ -131,7 +136,6 @@
     "electron": "^34.5.8",
     "electron-builder": "^24.13.3",
     "oxlint": "^1.71.0",
-    "rcedit": "^5.0.2",
     "sharp": "^0.35.3",
     "tailwindcss": "^4.3.3",
     "to-ico": "^1.1.5",
