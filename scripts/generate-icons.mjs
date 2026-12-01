@@ -5,25 +5,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
-import toIco from 'to-ico';
-
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(__dirname, '..');
 
-const PALETTE_PRIMARY = {
-  default: { light: '#6366f1', dark: '#818cf8' },
-  ocean: { light: '#0ea5e9', dark: '#38bdf8' },
-  forest: { light: '#22c55e', dark: '#4ade80' },
-  sunset: { light: '#f97316', dark: '#fb923c' },
-  rose: { light: '#f43f5e', dark: '#fb7185' },
-  pink: { light: '#ec4899', dark: '#f472b6' },
-  pastel: { light: '#4ade80', dark: '#86efac' },
-  sky: { light: '#60a5fa', dark: '#93c5fd' },
-  yellow: { light: '#eab308', dark: '#facc15' },
-};
-
 const logoSvgPath = path.join(root, 'src', 'assets', 'brand', 'logo-icon.svg');
-const desktopIconSource = path.join(root, 'src', 'assets', 'brand', 'desktop icon.png');
 const logoSvg = fs.readFileSync(logoSvgPath);
 const publicDir = path.join(root, 'public');
 const iconsDir = path.join(root, 'electron', 'icons');
@@ -105,48 +90,50 @@ async function writeOpaqueIconFromMaster(master, outPath, size) {
 const lightSource = await prepareSource(false);
 const darkSource = await prepareSource(true);
 
-/** `light` files = bright glyph (dark taskbars); `dark` files = dark glyph (light taskbars). */
-function brandSourceForFileTheme(theme) {
-  return theme === 'light' ? darkSource : lightSource;
-}
-
-async function writeTaskbarIco(source, outPath) {
-  const sizes = [16, 32, 48, 256];
-  const bufs = await Promise.all(
-    sizes.map((size) =>
-      sharp(source)
-        .resize(size, size, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
-        .png()
-        .toBuffer(),
-    ),
-  );
-  fs.writeFileSync(outPath, await toIco(bufs));
-}
-
-for (const palette of Object.keys(PALETTE_PRIMARY)) {
-  for (const theme of Object.keys(PALETTE_PRIMARY[palette])) {
-    const source = brandSourceForFileTheme(theme);
-    const base = path.join(iconsDir, `${palette}-${theme}`);
-    await writeIcon(source, `${base}-16.png`, 16);
-    await writeIcon(source, `${base}-32.png`, 32);
-    await writeIcon(source, `${base}-256.png`, 256);
-    await writeTaskbarIco(source, `${base}.ico`);
+/** ICO entries are often embedded PNGs; sharp cannot read .ico directly. */
+function largestPngFromIco(icoPath) {
+  const buffer = fs.readFileSync(icoPath);
+  const count = buffer.readUInt16LE(4);
+  let best = null;
+  let bestArea = 0;
+  for (let i = 0; i < count; i++) {
+    const entry = 6 + i * 16;
+    const width = buffer[entry] === 0 ? 256 : buffer[entry];
+    const height = buffer[entry + 1] === 0 ? 256 : buffer[entry + 1];
+    const bytesInRes = buffer.readUInt32LE(entry + 8);
+    const imageOffset = buffer.readUInt32LE(entry + 12);
+    const imageData = buffer.subarray(imageOffset, imageOffset + bytesInRes);
+    const area = width * height;
+    if (area >= bestArea) {
+      bestArea = area;
+      best = imageData;
+    }
   }
+  if (!best) throw new Error(`No images in ${icoPath}`);
+  return best;
 }
 
-await writeIcon(lightSource, path.join(iconsDir, 'icon.png'), 256);
-await writeIcon(darkSource, path.join(buildDir, 'icon.png'), 512);
-await writeIcon(darkSource, path.join(iconsDir, 'window-icon.png'), 256);
-await writeTaskbarIco(darkSource, path.join(buildDir, 'icon-light.ico'));
-await writeTaskbarIco(lightSource, path.join(buildDir, 'icon-dark.ico'));
-fs.copyFileSync(path.join(buildDir, 'icon-light.ico'), path.join(buildDir, 'icon.ico'));
-
-const vendorDir = path.join(root, 'electron', 'vendor');
-const rceditSrc = path.join(root, 'node_modules', 'rcedit', 'bin', 'rcedit-x64.exe');
-if (fs.existsSync(rceditSrc)) {
-  fs.mkdirSync(vendorDir, { recursive: true });
-  fs.copyFileSync(rceditSrc, path.join(vendorDir, 'rcedit-x64.exe'));
+const taskbarIcoSource = path.join(root, 'taskbar-icon-fern-moss.ico');
+if (!fs.existsSync(taskbarIcoSource)) {
+  throw new Error('Missing taskbar-icon-fern-moss.ico in project root');
 }
+
+const taskbarMaster = await sharp(largestPngFromIco(taskbarIcoSource))
+  .resize(256, 256, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
+  .png()
+  .toBuffer();
+
+fs.copyFileSync(taskbarIcoSource, path.join(buildDir, 'icon.ico'));
+fs.copyFileSync(taskbarIcoSource, path.join(buildDir, 'desktop-icon.ico'));
+fs.copyFileSync(taskbarIcoSource, path.join(iconsDir, 'taskbar.ico'));
+await writeIcon(taskbarMaster, path.join(iconsDir, 'taskbar-16.png'), 16);
+await writeIcon(taskbarMaster, path.join(iconsDir, 'taskbar-32.png'), 32);
+await writeIcon(taskbarMaster, path.join(iconsDir, 'taskbar-256.png'), 256);
+await writeIcon(taskbarMaster, path.join(iconsDir, 'icon.png'), 256);
+await writeIcon(taskbarMaster, path.join(buildDir, 'icon.png'), 512);
+await writeIcon(taskbarMaster, path.join(iconsDir, 'window-icon.png'), 256);
+
+console.log('Desktop/taskbar icons from taskbar-icon-fern-moss.ico');
 await writeIcon(lightSource, path.join(publicDir, 'favicon.png'), 512);
 await writeIcon(darkSource, path.join(publicDir, 'favicon-dark.png'), 512);
 await writeIcon(lightSource, path.join(publicDir, 'logo-icon.png'), 512);
@@ -171,18 +158,4 @@ for (const { size, name } of homeScreenSizes) {
 await writeOpaqueIconFromMaster(iconMaster, path.join(publicDir, 'pwa-icon-512.png'), 512);
 await writeOpaqueIconFromMaster(iconMaster, path.join(publicDir, 'pwa-icon-1024.png'), 1024);
 
-/** Keep source padding; use transparent background so uneven margins don't become black lines. */
-async function renderDesktopIcon(size) {
-  return sharp(desktopIconSource)
-    .resize(size, size, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
-    .png()
-    .toBuffer();
-}
-
-if (fs.existsSync(desktopIconSource)) {
-  const desktopIcoSizes = await Promise.all([256, 48, 32, 16].map((size) => renderDesktopIcon(size)));
-  fs.writeFileSync(path.join(buildDir, 'desktop-icon.ico'), await toIco(desktopIcoSizes));
-  console.log('Generated app icons from brand SVG + desktop shortcut icon');
-} else {
-  console.log('Generated app icons from brand SVG');
-}
+console.log('Generated app icons from brand SVG');

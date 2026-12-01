@@ -78,7 +78,6 @@ export default function App() {
   const [loadingSlow, setLoadingSlow] = useState(false);
   const theme = useStore((s) => s.theme);
   const colorPalette = useStore((s) => s.colorPalette);
-  const trayIconContrast = useStore((s) => s.trayIconContrast ?? 'auto');
   const viewMode = useStore((s) => s.viewMode);
   const moveNote = useStore((s) => s.moveNote);
   const reorderNotes = useStore((s) => s.reorderNotes);
@@ -173,13 +172,13 @@ export default function App() {
 
   useEffect(() => {
     applyPalette(colorPalette, theme);
-    window.electronAPI?.setBrandIcons?.(colorPalette, theme, trayIconContrast);
+    window.electronAPI?.setBrandIcons?.(colorPalette, theme);
 
     const link = document.querySelector<HTMLLinkElement>("link[rel='icon']");
     if (link) {
       link.href = theme === 'dark' ? '/favicon-dark.png' : '/favicon.png';
     }
-  }, [theme, colorPalette, trayIconContrast]);
+  }, [theme, colorPalette]);
 
   useEffect(() => {
     if (window.electronAPI?.onQuickCapture) {

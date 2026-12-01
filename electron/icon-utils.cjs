@@ -28,26 +28,29 @@ function loadIconFromSvg(primary, size) {
   return size ? image.resize({ width: size, height: size }) : image;
 }
 
+/** Fern-moss taskbar/tray icon — same on light and dark Windows taskbars. */
+function getTrayIcon() {
+  return loadIconFromFile('taskbar-16.png') ?? nativeImage.createEmpty();
+}
+
+function getWindowIcon() {
+  const ico = loadIconFromFile('taskbar.ico');
+  if (ico && !ico.isEmpty()) return ico;
+  return loadIconFromFile('taskbar-256.png') ?? loadIconFromSvg('#6366f1', 256);
+}
+
 function getBrandIcon(palette, theme, size) {
   const fileName = `${palette}-${theme}-${size}.png`;
   const fromFile = loadIconFromFile(fileName);
   if (fromFile) return fromFile;
 
-  const fallback = loadIconFromFile(`icon.png`);
+  const taskbar = loadIconFromFile(`taskbar-${size}.png`);
+  if (taskbar) return taskbar;
+
+  const fallback = loadIconFromFile('icon.png');
   if (fallback) return size ? fallback.resize({ width: size, height: size }) : fallback;
 
   return loadIconFromSvg('#6366f1', size);
-}
-
-function getTrayIcon(palette, theme) {
-  return getBrandIcon(palette, theme, 16) ?? nativeImage.createEmpty();
-}
-
-function getWindowIcon(palette, contrastTheme) {
-  const ico = loadIconFromFile(`${palette}-${contrastTheme}.ico`);
-  if (ico && !ico.isEmpty()) return ico;
-
-  return getBrandIcon(palette, contrastTheme, 256) ?? loadIconFromSvg('#6366f1', 256);
 }
 
 module.exports = { getTrayIcon, getWindowIcon, getBrandIcon, logoSvg };

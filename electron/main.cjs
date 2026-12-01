@@ -5,13 +5,10 @@ const {
   Tray,
   Menu,
   MenuItem,
-  nativeImage,
   shell,
-  nativeTheme,
 } = require('electron');
 const path = require('path');
 const fs = require('fs');
-const { spawn } = require('child_process');
 const { setupAutoUpdater, onRendererReady, checkForUpdates, downloadUpdate, installUpdate, waitForRendererFlush, resolvePendingFlush, getIsInstallingUpdate } = require('./update.cjs');
 const { getTrayIcon, getWindowIcon } = require('./icon-utils.cjs');
 
@@ -26,11 +23,6 @@ let mainWindow;
 let tray;
 let brandPalette = 'default';
 let brandTheme = 'light';
-/** @type {'auto' | 'light' | 'dark'} */
-let trayIconContrast = 'auto';
-/** @type {string | null} */
-let pendingExeIconPatch = null;
-let taskbarIconPatchJobScheduled = false;
 
 const AUTH_CALLBACK_PREFIX = 'notes://';
 
@@ -89,7 +81,6 @@ function writeBrandPrefsToDisk() {
       {
         colorPalette: brandPalette,
         theme: brandTheme,
-        trayIconContrast,
       },
       null,
       2,
@@ -108,8 +99,6 @@ function readBrandPrefsFromDisk() {
       const prefs = JSON.parse(fs.readFileSync(prefsPath, 'utf-8'));
       if (typeof prefs.colorPalette === 'string') brandPalette = prefs.colorPalette;
       if (prefs.theme === 'light' || prefs.theme === 'dark') brandTheme = prefs.theme;
-      const c = prefs.trayIconContrast;
-      if (c === 'auto' || c === 'light' || c === 'dark') trayIconContrast = c;
       return;
     }
   } catch (err) {
@@ -122,8 +111,6 @@ function readBrandPrefsFromDisk() {
     const data = JSON.parse(fs.readFileSync(dataPath, 'utf-8'));
     if (typeof data.colorPalette === 'string') brandPalette = data.colorPalette;
     if (data.theme === 'light' || data.theme === 'dark') brandTheme = data.theme;
-    const c = data.trayIconContrast;
-    if (c === 'auto' || c === 'light' || c === 'dark') trayIconContrast = c;
   } catch (err) {
     console.warn('Could not read brand prefs from notes data:', err);
   }
@@ -133,8 +120,6 @@ function syncBrandPrefsFromAppData(data) {
   if (!data || typeof data !== 'object') return;
   if (typeof data.colorPalette === 'string') brandPalette = data.colorPalette;
   if (data.theme === 'light' || data.theme === 'dark') brandTheme = data.theme;
-  const c = data.trayIconContrast;
-  if (c === 'auto' || c === 'light' || c === 'dark') trayIconContrast = c;
   writeBrandPrefsToDisk();
 }
 
@@ -166,13 +151,11 @@ function requestQuitAfterFlush() {
     setTimeout(() => {
       if (quitAfterFlush && !getIsInstallingUpdate()) {
         quitAfterFlush = false;
-        scheduleTaskbarIconPatchJob(false);
         app.exit(0);
       }
     }, 2000);
     return;
   }
-  scheduleTaskbarIconPatchJob(false);
   app.exit(0);
 }
 
@@ -183,104 +166,26 @@ function iconsDirectory() {
   return path.join(__dirname, 'icons');
 }
 
-function brandIcoPath(palette, contrastTheme) {
-  const file = path.join(iconsDirectory(), `${palette}-${contrastTheme}.ico`);
+function taskbarIcoPath() {
+  const file = path.join(iconsDirectory(), 'taskbar.ico');
   if (fs.existsSync(file)) return file;
-  const fallback = path.join(__dirname, 'icons', `${palette}-${contrastTheme}.ico`);
-  if (fs.existsSync(fallback)) return fallback;
-  return path.join(iconsDirectory(), `default-${contrastTheme}.ico`);
-}
-
-function rceditBinaryPath() {
-  const resources = process.resourcesPath;
-  const candidates = [
-    path.join(resources, 'app.asar.unpacked', 'electron', 'vendor', 'rcedit-x64.exe'),
-    path.join(resources, 'app.asar.unpacked', 'node_modules', 'rcedit', 'bin', 'rcedit-x64.exe'),
-    path.join(__dirname, 'vendor', 'rcedit-x64.exe'),
-  ];
-  for (const candidate of candidates) {
-    if (fs.existsSync(candidate)) return candidate;
-  }
-  return null;
-}
-
-/**
- * Windows (installed): taskbar uses the icon in Dino.exe. Wait until we exit, patch with rcedit, relaunch.
- */
-function scheduleTaskbarIconPatchJob(relaunch = true) {
-  if (process.platform !== 'win32' || !app.isPackaged || !pendingExeIconPatch) return;
-  if (taskbarIconPatchJobScheduled) return;
-  const rceditBin = rceditBinaryPath();
-  if (!rceditBin || !fs.existsSync(pendingExeIconPatch)) {
-    console.warn('Taskbar icon patch skipped — missing rcedit or ico', rceditBin, pendingExeIconPatch);
-    return;
-  }
-  taskbarIconPatchJobScheduled = true;
-  const logPath = path.join(app.getPath('userData'), 'taskbar-icon-patch.log');
-  const psPath = path.join(app.getPath('userData'), 'dino-patch-taskbar-icon.ps1');
-  const psEscape = (s) => s.replace(/'/g, "''");
-  const ps = `
-$log = '${psEscape(logPath)}'
-$rcedit = '${psEscape(rceditBin)}'
-$exe = '${psEscape(process.execPath)}'
-$ico = '${psEscape(pendingExeIconPatch)}'
-$relaunch = ${relaunch ? '$true' : '$false'}
-Add-Content -Path $log -Value ("{0} patch job started" -f (Get-Date -Format o))
-Start-Sleep -Seconds 8
-$ok = $false
-for ($i = 0; $i -lt 45; $i++) {
-  $p = Start-Process -FilePath $rcedit -ArgumentList @($exe, '--set-icon', $ico) -Wait -PassThru -WindowStyle Hidden
-  if ($p.ExitCode -eq 0) {
-    Add-Content -Path $log -Value ("{0} ok exe={1} ico={2}" -f (Get-Date -Format o), $exe, $ico)
-    $ok = $true
-    break
-  }
-  Add-Content -Path $log -Value ("{0} retry {1} exit={2}" -f (Get-Date -Format o), $i, $p.ExitCode)
-  Start-Sleep -Seconds 2
-}
-if (-not $ok) {
-  Add-Content -Path $log -Value ("{0} failed after retries" -f (Get-Date -Format o))
-}
-if ($relaunch) { Start-Process -FilePath $exe }
-`;
-  try {
-    fs.writeFileSync(psPath, ps.trim() + '\r\n', 'utf8');
-    spawn(
-      'powershell.exe',
-      ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', psPath],
-      { detached: true, stdio: 'ignore', windowsHide: true },
-    ).unref();
-  } catch (err) {
-    taskbarIconPatchJobScheduled = false;
-    console.warn('Could not schedule taskbar icon patch job:', err);
-  }
-}
-
-/** Tray PNG suffix: `light` = white logo, `dark` = dark logo (for light taskbars). */
-function trayIconTheme() {
-  if (trayIconContrast === 'light') return 'light';
-  if (trayIconContrast === 'dark') return 'dark';
-  return nativeTheme.shouldUseDarkColors ? 'light' : 'dark';
+  return path.join(__dirname, 'icons', 'taskbar.ico');
 }
 
 function applyBrandIcons() {
-  const contrastTheme = trayIconTheme();
-  const trayIcon = getTrayIcon(brandPalette, contrastTheme);
+  const trayIcon = getTrayIcon();
   if (tray && !trayIcon.isEmpty()) {
     tray.setImage(trayIcon);
   }
-  const icoPath = brandIcoPath(brandPalette, contrastTheme);
+  const icoPath = taskbarIcoPath();
   if (mainWindow && !mainWindow.isDestroyed() && fs.existsSync(icoPath)) {
     mainWindow.setIcon(icoPath);
-  }
-  if (app.isPackaged && fs.existsSync(icoPath)) {
-    pendingExeIconPatch = icoPath;
   }
   writeBrandPrefsToDisk();
 }
 
 function createTrayIcon() {
-  return getTrayIcon(brandPalette, trayIconTheme());
+  return getTrayIcon();
 }
 
 function showMainWindow() {
@@ -299,6 +204,7 @@ function triggerQuickCapture() {
 }
 
 function createWindow() {
+  const ico = taskbarIcoPath();
   mainWindow = new BrowserWindow({
     width: 1400,
     height: 900,
@@ -306,10 +212,7 @@ function createWindow() {
     minHeight: 600,
     show: false,
     title: 'Dino',
-    icon: (() => {
-      const ico = brandIcoPath(brandPalette, trayIconTheme());
-      return fs.existsSync(ico) ? ico : getWindowIcon(brandPalette, trayIconTheme());
-    })(),
+    icon: fs.existsSync(ico) ? ico : getWindowIcon(),
     backgroundColor: '#ffffff',
     autoHideMenuBar: true,
     webPreferences: {
@@ -419,7 +322,6 @@ function createWindow() {
   mainWindow.on('show', () => applyBrandIcons());
   mainWindow.once('ready-to-show', () => applyBrandIcons());
 
-  // Allow NSIS installer / auto-updater to replace the app (Squirrel.Windows / electron-updater)
   if (process.platform === 'win32') {
     process.on('message', (message) => {
       if (message === 'squirrel-firstrun') {
@@ -541,42 +443,15 @@ ipcMain.handle('install-update', async () => {
   installUpdate();
   return { ok: true };
 });
-ipcMain.handle('set-brand-icons', (_event, { palette, theme, trayContrast }) => {
+ipcMain.handle('set-brand-icons', (_event, { palette, theme }) => {
   if (typeof palette === 'string') brandPalette = palette;
   if (theme === 'light' || theme === 'dark') brandTheme = theme;
-  if (trayContrast === 'auto' || trayContrast === 'light' || trayContrast === 'dark') {
-    trayIconContrast = trayContrast;
-  }
   applyBrandIcons();
 });
 ipcMain.handle('get-desktop-brand-prefs', () => ({
   colorPalette: brandPalette,
   theme: brandTheme,
-  trayIconContrast,
 }));
-ipcMain.handle('apply-taskbar-icon-and-restart', async () => {
-  applyBrandIcons();
-  if (!app.isPackaged || process.platform !== 'win32') {
-    return { ok: false, reason: 'desktop-only' };
-  }
-  if (!pendingExeIconPatch) {
-    return { ok: false, reason: 'no-icon' };
-  }
-  app.isQuitting = true;
-  quitAfterFlush = false;
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.removeAllListeners('close');
-    mainWindow.webContents.send('flush-save');
-    await waitForRendererFlush().catch(() => {});
-  }
-  scheduleTaskbarIconPatchJob(true);
-  if (tray) {
-    tray.destroy();
-    tray = null;
-  }
-  setImmediate(() => app.exit(0));
-  return { ok: true };
-});
 ipcMain.handle('get-app-version', () => app.getVersion());
 ipcMain.handle('open-external', (_event, url) => {
   if (typeof url === 'string' && (url.startsWith('http://') || url.startsWith('https://'))) {
@@ -592,16 +467,13 @@ if (gotTheLock) {
     readBrandPrefsFromDisk();
     createWindow();
     createTray();
-    nativeTheme.on('updated', () => applyBrandIcons());
   });
 
   app.on('window-all-closed', () => {
     if (getIsInstallingUpdate()) {
-      // Tray apps stay alive with no windows — force exit so NSIS can replace files.
       setImmediate(() => app.exit(0));
       return;
     }
-    // Keep running in tray on Windows
   });
 
   app.on('activate', () => {
@@ -614,11 +486,5 @@ if (gotTheLock) {
     if (quitAfterFlush) return;
     e.preventDefault();
     requestQuitAfterFlush();
-  });
-
-  app.on('will-quit', () => {
-    if (!getIsInstallingUpdate() && !taskbarIconPatchJobScheduled) {
-      scheduleTaskbarIconPatchJob(false);
-    }
   });
 }

@@ -94,9 +94,6 @@ export type SettingsTab =
 export type Theme = 'light' | 'dark';
 export type ColorPalette = 'default' | 'ocean' | 'forest' | 'sunset' | 'rose' | 'pink' | 'pastel' | 'yellow' | 'sky';
 
-/** Desktop tray / taskbar glyph: light = white logo, dark = dark logo. auto follows Windows taskbar. */
-export type TrayIconContrast = 'auto' | 'light' | 'dark';
-
 export const SORTABLE_FOLDER_PREFIX = 'sortable-folder-';
 
 export function sortableFolderId(folderId: string) {
@@ -211,7 +208,6 @@ export interface AppData {
   sidebarShowPersonalFolders?: boolean;
   sidebarShowArchive?: boolean;
   sidebarShowWorkspace?: boolean;
-  trayIconContrast?: TrayIconContrast;
 }
 
 export interface NoteTemplate {
@@ -240,17 +236,11 @@ declare global {
       notifyUpdaterReady: () => Promise<{ ok: boolean }>;
       downloadUpdate: () => Promise<unknown>;
       installUpdate: () => Promise<void>;
-      setBrandIcons: (
-        palette: string,
-        theme: Theme,
-        trayContrast?: TrayIconContrast,
-      ) => Promise<void>;
+      setBrandIcons: (palette: string, theme: Theme) => Promise<void>;
       getDesktopBrandPrefs?: () => Promise<{
         colorPalette: string;
         theme: Theme;
-        trayIconContrast: TrayIconContrast;
       }>;
-      applyTaskbarIconAndRestart?: () => Promise<{ ok: boolean; reason?: string }>;
       onUpdateEvent: (
         callback: (event: {
           type: string;

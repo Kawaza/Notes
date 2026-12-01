@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Sun, Moon, Monitor, Check } from 'lucide-react';
 import { useStore } from '../../store/useStore';
 import { COLOR_PALETTES } from '../../constants/palettes';
-import type { ColorPalette, Theme, TrayIconContrast } from '../../types';
+import type { ColorPalette, Theme } from '../../types';
 import { useIsCoarsePointer } from '../../hooks/useOrientation';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { SettingsSectionHeader } from './SettingsSectionHeader';
@@ -29,11 +29,6 @@ export function SettingsAppearancePanel() {
   const setSidebarShowPersonalFolders = useStore((s) => s.setSidebarShowPersonalFolders);
   const setSidebarShowArchive = useStore((s) => s.setSidebarShowArchive);
   const setSidebarShowWorkspace = useStore((s) => s.setSidebarShowWorkspace);
-  const trayIconContrast = useStore((s) => s.trayIconContrast ?? 'auto');
-  const setTrayIconContrast = useStore((s) => s.setTrayIconContrast);
-  const colorPaletteStore = useStore((s) => s.colorPalette);
-  const themeStore = useStore((s) => s.theme);
-  const isDesktop = typeof window !== 'undefined' && Boolean(window.electronAPI?.isElectron);
   const showMobile = useIsMobile() || useIsCoarsePointer();
 
   const [themeChoice, setThemeChoice] = useState<ThemeChoice>(() => {
@@ -62,15 +57,6 @@ export function SettingsAppearancePanel() {
     } else {
       setTheme(choice);
     }
-  };
-
-  const pickTrayContrast = (contrast: TrayIconContrast) => {
-    setTrayIconContrast(contrast);
-    window.electronAPI?.setBrandIcons?.(colorPaletteStore, themeStore, contrast);
-  };
-
-  const applyTaskbarIconRestart = () => {
-    void window.electronAPI?.applyTaskbarIconAndRestart?.();
   };
 
   const activeChoice =
@@ -147,47 +133,6 @@ export function SettingsAppearancePanel() {
             ))}
           </div>
         </div>
-
-        {isDesktop && (
-          <div>
-            <p className="text-sm font-medium mb-2 text-foreground">Taskbar & tray icon</p>
-            <p className="text-xs text-muted-foreground mb-3">
-              Tray icon (^) updates immediately. The main taskbar tile is baked into <span className="font-medium">Dino.exe</span>{' '}
-              on Windows — pick Light or Dark, then restart once so the exe is patched. This is independent
-              of your taskbar color: choose whichever logo you want.
-            </p>
-            <button
-              type="button"
-              onClick={applyTaskbarIconRestart}
-              className="mb-3 w-full rounded-lg border border-primary/40 bg-primary/10 px-3 py-2 text-sm font-medium text-primary hover:bg-primary/15 cursor-pointer"
-            >
-              Apply taskbar icon &amp; restart
-            </button>
-            <div className="grid grid-cols-3 gap-3">
-              {(
-                [
-                  { id: 'auto' as const, label: 'Auto', hint: 'Follow Windows' },
-                  { id: 'light' as const, label: 'Light icon', hint: 'Bright / white logo' },
-                  { id: 'dark' as const, label: 'Dark icon', hint: 'Dark logo' },
-                ] as const
-              ).map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => pickTrayContrast(opt.id)}
-                  className={`rounded-xl border-2 p-3 text-left transition-all cursor-pointer ${
-                    trayIconContrast === opt.id
-                      ? 'border-primary bg-primary/5 shadow-sm'
-                      : 'border-border hover:border-primary/30 bg-background'
-                  }`}
-                >
-                  <span className="text-sm font-medium">{opt.label}</span>
-                  <span className="block text-xs text-muted-foreground mt-1">{opt.hint}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
 
         <div>
           <p className="text-sm font-medium mb-3 text-foreground">Preview</p>

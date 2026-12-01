@@ -10,7 +10,6 @@ import type {
   Theme,
   ViewMode,
   ColorPalette,
-  TrayIconContrast,
   SettingsTab,
 } from '../types';
 import {
@@ -78,7 +77,6 @@ const defaultData: AppData = {
   sidebarShowPersonalFolders: true,
   sidebarShowArchive: true,
   sidebarShowWorkspace: true,
-  trayIconContrast: 'auto',
 };
 
 interface Store extends AppData {
@@ -130,7 +128,6 @@ interface Store extends AppData {
   setSidebarShowPersonalFolders: (show: boolean) => void;
   setSidebarShowArchive: (show: boolean) => void;
   setSidebarShowWorkspace: (show: boolean) => void;
-  setTrayIconContrast: (contrast: TrayIconContrast) => void;
   createFolder: (
     name: string,
     options?: { parentId?: string | null; isParent?: boolean },
@@ -193,26 +190,6 @@ interface Store extends AppData {
   openNoteByTitle: (title: string) => boolean;
 }
 
-const TRAY_ICON_CONTRAST_KEY = 'dino-tray-icon-contrast';
-
-async function resolveTrayIconContrastForDesktop(
-  fromData: TrayIconContrast | undefined,
-): Promise<TrayIconContrast> {
-  if (typeof window === 'undefined' || !window.electronAPI?.isElectron) {
-    return fromData === 'light' || fromData === 'dark' ? fromData : 'auto';
-  }
-  const fromLs = localStorage.getItem(TRAY_ICON_CONTRAST_KEY);
-  if (fromLs === 'light' || fromLs === 'dark' || fromLs === 'auto') return fromLs;
-  try {
-    const prefs = await window.electronAPI.getDesktopBrandPrefs?.();
-    const c = prefs?.trayIconContrast;
-    if (c === 'light' || c === 'dark' || c === 'auto') return c;
-  } catch {
-    /* main process may not be ready */
-  }
-  return fromData === 'light' || fromData === 'dark' ? fromData : 'auto';
-}
-
 /** Local-only fields: never overwritten by cloud merge. */
 function deviceLocalFromAppData(data: Partial<AppData>): Partial<AppData> {
   return {
@@ -224,10 +201,6 @@ function deviceLocalFromAppData(data: Partial<AppData>): Partial<AppData> {
     sidebarShowPersonalFolders: data.sidebarShowPersonalFolders ?? true,
     sidebarShowArchive: data.sidebarShowArchive ?? true,
     sidebarShowWorkspace: data.sidebarShowWorkspace ?? true,
-    trayIconContrast:
-      data.trayIconContrast === 'light' || data.trayIconContrast === 'dark'
-        ? data.trayIconContrast
-        : 'auto',
   };
 }
 
@@ -250,7 +223,6 @@ function getPersistableData(state: Store): AppData {
     sidebarShowPersonalFolders: state.sidebarShowPersonalFolders ?? true,
     sidebarShowArchive: state.sidebarShowArchive ?? true,
     sidebarShowWorkspace: state.sidebarShowWorkspace ?? true,
-    trayIconContrast: state.trayIconContrast ?? 'auto',
   };
 }
 
@@ -488,10 +460,6 @@ function migrateData(data: Partial<AppData>): AppData {
     sidebarShowPersonalFolders: data.sidebarShowPersonalFolders ?? true,
     sidebarShowArchive: data.sidebarShowArchive ?? true,
     sidebarShowWorkspace: data.sidebarShowWorkspace ?? true,
-    trayIconContrast:
-      data.trayIconContrast === 'light' || data.trayIconContrast === 'dark'
-        ? data.trayIconContrast
-        : 'auto',
   };
 }
 
@@ -703,10 +671,7 @@ export const useStore = create<Store>((set, get) => ({
         if (sizeProbe.totalBytes > MAX_SYNC_BYTES) {
           notes = await optimizeNotesForSync(notes);
         }
-        const trayIconContrast = await resolveTrayIconContrastForDesktop(
-          migrated.trayIconContrast as TrayIconContrast | undefined,
-        );
-        finishHydrated({ ...migrated, notes, trayIconContrast });
+        finishHydrated({ ...migrated, notes });
         if (!isStale()) {
           await saveLocalRaw(getPersistableData(get()));
         }
@@ -1112,14 +1077,6 @@ export const useStore = create<Store>((set, get) => ({
     scheduleSave(get);
   },
 
-  setTrayIconContrast: (trayIconContrast) => {
-    set({ trayIconContrast });
-    if (typeof window !== 'undefined' && window.electronAPI?.isElectron) {
-      localStorage.setItem(TRAY_ICON_CONTRAST_KEY, trayIconContrast);
-    }
-    scheduleSave(get);
-    if (get().hydrated) void get().persistLocal();
-  },
 
   requestFolderDialog: (type) => set({ folderDialogRequest: type }),
   clearFolderDialogRequest: () => set({ folderDialogRequest: null }),
