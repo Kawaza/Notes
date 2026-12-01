@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { format } from 'date-fns';
 import { Calendar, ChevronDown } from 'lucide-react';
 import {
   dueDateInputToIso,
@@ -23,7 +24,7 @@ export function DueDatePicker({
   const theme = useStore((s) => s.theme);
 
   const dueLabel = dueAt ? formatDueDateLabel(dueAt) : 'Set due date';
-  const datePart = dueAt ? dueDateToInputValue(dueAt) : dueDateToInputValue(new Date().toISOString());
+  const datePart = dueAt ? dueDateToInputValue(dueAt) : '';
 
   const fieldClass =
     theme === 'dark'
@@ -103,10 +104,13 @@ export function DueDatePicker({
             </button>
             <button
               type="button"
-              onClick={() => setOpen(false)}
+              onClick={() => {
+                onChange(dueDateInputToIso(format(new Date(), 'yyyy-MM-dd')));
+                setOpen(false);
+              }}
               className="text-xs font-medium text-primary hover:opacity-90 cursor-pointer px-2 py-0.5"
             >
-              Done
+              Today
             </button>
           </div>
         </div>

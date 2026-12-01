@@ -25,6 +25,8 @@ let mainWindow;
 let tray;
 let brandPalette = 'default';
 let brandTheme = 'light';
+/** @type {'auto' | 'light' | 'dark'} */
+let trayIconContrast = 'auto';
 
 const AUTH_CALLBACK_PREFIX = 'notes://';
 
@@ -108,9 +110,11 @@ function requestQuitAfterFlush() {
   app.exit(0);
 }
 
-/** Tray follows Windows light/dark taskbar; in-app palette theme is for the window icon only. */
+/** Tray PNG suffix: `light` = white logo, `dark` = dark logo (for light taskbars). */
 function trayIconTheme() {
-  return nativeTheme.shouldUseDarkColors ? 'dark' : 'light';
+  if (trayIconContrast === 'light') return 'light';
+  if (trayIconContrast === 'dark') return 'dark';
+  return nativeTheme.shouldUseDarkColors ? 'light' : 'dark';
 }
 
 function applyBrandIcons() {
@@ -380,9 +384,12 @@ ipcMain.handle('install-update', async () => {
   installUpdate();
   return { ok: true };
 });
-ipcMain.handle('set-brand-icons', (_event, { palette, theme }) => {
+ipcMain.handle('set-brand-icons', (_event, { palette, theme, trayContrast }) => {
   if (typeof palette === 'string') brandPalette = palette;
   if (theme === 'light' || theme === 'dark') brandTheme = theme;
+  if (trayContrast === 'auto' || trayContrast === 'light' || trayContrast === 'dark') {
+    trayIconContrast = trayContrast;
+  }
   applyBrandIcons();
 });
 ipcMain.handle('get-app-version', () => app.getVersion());

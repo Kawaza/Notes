@@ -1,6 +1,18 @@
 import { create } from 'zustand';
 import { v4 as uuidv4 } from 'uuid';
-import type { AppData, Folder, FolderLink, FolderSecret, Note, NoteAttachment, Theme, ViewMode, ColorPalette, SettingsTab } from '../types';
+import type {
+  AppData,
+  Folder,
+  FolderLink,
+  FolderSecret,
+  Note,
+  NoteAttachment,
+  Theme,
+  ViewMode,
+  ColorPalette,
+  TrayIconContrast,
+  SettingsTab,
+} from '../types';
 import {
   ALL_NOTES_ID,
   DEFAULT_FOLDER_ID,
@@ -66,6 +78,7 @@ const defaultData: AppData = {
   sidebarShowPersonalFolders: true,
   sidebarShowArchive: true,
   sidebarShowWorkspace: true,
+  trayIconContrast: 'auto',
 };
 
 interface Store extends AppData {
@@ -117,6 +130,7 @@ interface Store extends AppData {
   setSidebarShowPersonalFolders: (show: boolean) => void;
   setSidebarShowArchive: (show: boolean) => void;
   setSidebarShowWorkspace: (show: boolean) => void;
+  setTrayIconContrast: (contrast: TrayIconContrast) => void;
   createFolder: (
     name: string,
     options?: { parentId?: string | null; isParent?: boolean },
@@ -198,6 +212,7 @@ function getPersistableData(state: Store): AppData {
     sidebarShowPersonalFolders: state.sidebarShowPersonalFolders ?? true,
     sidebarShowArchive: state.sidebarShowArchive ?? true,
     sidebarShowWorkspace: state.sidebarShowWorkspace ?? true,
+    trayIconContrast: state.trayIconContrast ?? 'auto',
   };
 }
 
@@ -435,6 +450,10 @@ function migrateData(data: Partial<AppData>): AppData {
     sidebarShowPersonalFolders: data.sidebarShowPersonalFolders ?? true,
     sidebarShowArchive: data.sidebarShowArchive ?? true,
     sidebarShowWorkspace: data.sidebarShowWorkspace ?? true,
+    trayIconContrast:
+      data.trayIconContrast === 'light' || data.trayIconContrast === 'dark'
+        ? data.trayIconContrast
+        : 'auto',
   };
 }
 
@@ -1045,6 +1064,11 @@ export const useStore = create<Store>((set, get) => ({
   },
   setSidebarShowWorkspace: (sidebarShowWorkspace) => {
     set({ sidebarShowWorkspace });
+    scheduleSave(get);
+  },
+
+  setTrayIconContrast: (trayIconContrast) => {
+    set({ trayIconContrast });
     scheduleSave(get);
   },
 

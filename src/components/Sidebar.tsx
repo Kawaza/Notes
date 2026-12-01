@@ -27,6 +27,7 @@ import {
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { useStore } from '../store/useStore';
+import { countOpenMyTasks } from '../utils/openMyTasksCount';
 import { useNotificationStore } from '../store/notificationStore';
 import { NotesLogo } from './NotesLogo';
 import { SidebarAccountChip } from './SidebarAccountChip';
@@ -858,14 +859,10 @@ export function Sidebar({ forceDrawer = false }: { forceDrawer?: boolean } = {})
   const isMobile = useIsMobile();
   const useDrawer = isMobile || forceDrawer;
 
-  const myTaskCount = useMemo(() => {
-    const personal = notes.filter((n) => {
-      if (!n.isTask) return false;
-      const folder = folders.find((f) => f.id === n.folderId);
-      return !isFolderArchived(folder);
-    }).length;
-    return personal + myAssignedTasks.length;
-  }, [notes, folders, myAssignedTasks]);
+  const myTaskCount = useMemo(
+    () => countOpenMyTasks(notes, folders, myAssignedTasks),
+    [notes, folders, myAssignedTasks],
+  );
 
   const pinnedNotes = useMemo(
     () =>
