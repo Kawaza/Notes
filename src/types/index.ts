@@ -250,6 +250,7 @@ declare global {
         theme: Theme;
         trayIconContrast: TrayIconContrast;
       }>;
+      applyTaskbarIconAndRestart?: () => Promise<{ ok: boolean; reason?: string }>;
       onUpdateEvent: (
         callback: (event: {
           type: string;

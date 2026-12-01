@@ -192,23 +192,38 @@ function brandIcoPath(palette, contrastTheme) {
 
 function patchScriptPath() {
   if (app.isPackaged) {
-    return path.join(process.resourcesPath, 'app.asar.unpacked', 'electron', 'patch-exe-icon.cjs');
+    return path.join(process.resourcesPath, 'app.asar.unpacked', 'electron', 'exe-icon-patch-headless.cjs');
   }
-  return path.join(__dirname, 'patch-exe-icon.cjs');
+  return path.join(__dirname, 'exe-icon-patch-headless.cjs');
 }
 
-/** Queue a post-quit rcedit — Windows taskbar uses the .exe icon, not setIcon, when installed. */
-function launchExeIconPatcherAfterExit() {
-  if (!app.isPackaged || !pendingExeIconPatch) return;
+/**
+ * Windows (installed): taskbar button uses the icon embedded in Dino.exe — not BrowserWindow.setIcon.
+ * spawn a headless Node process (ELECTRON_RUN_AS_NODE) to rcedit the exe after we exit.
+ */
+function launchExeIconPatcherAfterExit(relaunchAfterPatch = false) {
+  if (process.platform !== 'win32' || !app.isPackaged || !pendingExeIconPatch) return;
   const script = patchScriptPath();
-  if (!fs.existsSync(script) || !fs.existsSync(pendingExeIconPatch)) return;
+  if (!fs.existsSync(script) || !fs.existsSync(pendingExeIconPatch)) {
+    console.warn('Taskbar icon patch skipped — missing script or ico', script, pendingExeIconPatch);
+    return;
+  }
+  const logDir = app.getPath('userData');
   try {
-    const child = spawn(process.execPath, [script, process.execPath, pendingExeIconPatch], {
-      detached: true,
-      stdio: 'ignore',
-      windowsHide: true,
-      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
-    });
+    const child = spawn(
+      process.execPath,
+      [script, process.execPath, pendingExeIconPatch, logDir],
+      {
+        detached: true,
+        stdio: 'ignore',
+        windowsHide: true,
+        env: {
+          ...process.env,
+          ELECTRON_RUN_AS_NODE: '1',
+          ...(relaunchAfterPatch ? { DINO_RELAUNCH_AFTER_PATCH: '1' } : {}),
+        },
+      },
+    );
     child.unref();
   } catch (err) {
     console.warn('Could not schedule taskbar icon patch:', err);
@@ -513,6 +528,29 @@ ipcMain.handle('get-desktop-brand-prefs', () => ({
   theme: brandTheme,
   trayIconContrast,
 }));
+ipcMain.handle('apply-taskbar-icon-and-restart', async () => {
+  applyBrandIcons();
+  if (!app.isPackaged || process.platform !== 'win32') {
+    return { ok: false, reason: 'desktop-only' };
+  }
+  if (!pendingExeIconPatch) {
+    return { ok: false, reason: 'no-icon' };
+  }
+  app.isQuitting = true;
+  quitAfterFlush = false;
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.removeAllListeners('close');
+    mainWindow.webContents.send('flush-save');
+    await waitForRendererFlush().catch(() => {});
+  }
+  launchExeIconPatcherAfterExit(true);
+  if (tray) {
+    tray.destroy();
+    tray = null;
+  }
+  setImmediate(() => app.exit(0));
+  return { ok: true };
+});
 ipcMain.handle('get-app-version', () => app.getVersion());
 ipcMain.handle('open-external', (_event, url) => {
   if (typeof url === 'string' && (url.startsWith('http://') || url.startsWith('https://'))) {

@@ -17,6 +17,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   setBrandIcons: (palette, theme, trayContrast) =>
     ipcRenderer.invoke('set-brand-icons', { palette, theme, trayContrast }),
   getDesktopBrandPrefs: () => ipcRenderer.invoke('get-desktop-brand-prefs'),
+  applyTaskbarIconAndRestart: () => ipcRenderer.invoke('apply-taskbar-icon-and-restart'),
   onUpdateEvent: (callback) => {
     const listener = (_event, payload) => callback(payload);
     ipcRenderer.on('update-event', listener);

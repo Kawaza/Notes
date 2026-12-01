@@ -69,6 +69,10 @@ export function SettingsAppearancePanel() {
     window.electronAPI?.setBrandIcons?.(colorPaletteStore, themeStore, contrast);
   };
 
+  const applyTaskbarIconRestart = () => {
+    void window.electronAPI?.applyTaskbarIconAndRestart?.();
+  };
+
   const activeChoice =
     themeChoice === 'system' ? 'system' : theme === 'dark' ? 'dark' : 'light';
 
@@ -148,17 +152,23 @@ export function SettingsAppearancePanel() {
           <div>
             <p className="text-sm font-medium mb-2 text-foreground">Taskbar & tray icon</p>
             <p className="text-xs text-muted-foreground mb-3">
-              Updates the overflow tray icon immediately. On Windows, the main taskbar button uses the
-              app .exe icon — after you change this, use <span className="font-medium">Tray → Quit</span>,
-              then reopen Dino once so the taskbar tile can update. Light = white logo (dark taskbars);
-              Dark = dark logo (light taskbars).
+              Tray icon (^) updates immediately. The main taskbar tile is baked into <span className="font-medium">Dino.exe</span>{' '}
+              on Windows — pick Light or Dark, then restart once so the exe is patched. This is independent
+              of your taskbar color: choose whichever logo you want.
             </p>
+            <button
+              type="button"
+              onClick={applyTaskbarIconRestart}
+              className="mb-3 w-full rounded-lg border border-primary/40 bg-primary/10 px-3 py-2 text-sm font-medium text-primary hover:bg-primary/15 cursor-pointer"
+            >
+              Apply taskbar icon &amp; restart
+            </button>
             <div className="grid grid-cols-3 gap-3">
               {(
                 [
-                  { id: 'auto' as const, label: 'Auto', hint: 'Match taskbar' },
-                  { id: 'light' as const, label: 'Light icon', hint: 'Dark taskbars' },
-                  { id: 'dark' as const, label: 'Dark icon', hint: 'Light taskbars' },
+                  { id: 'auto' as const, label: 'Auto', hint: 'Follow Windows' },
+                  { id: 'light' as const, label: 'Light icon', hint: 'Bright / white logo' },
+                  { id: 'dark' as const, label: 'Dark icon', hint: 'Dark logo' },
                 ] as const
               ).map((opt) => (
                 <button
