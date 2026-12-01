@@ -5,6 +5,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
+import toIco from 'to-ico';
+
+/** Slightly larger glyph in Windows taskbar / tray tiles. */
+const TASKBAR_GLYPH_SCALE = 1.08;
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(__dirname, '..');
 
@@ -31,6 +36,41 @@ async function writeIcon(source, outPath, size) {
     .resize(size, size, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
     .png()
     .toFile(outPath);
+}
+
+async function writeTaskbarSizedIcon(source, outPath, size, scale = TASKBAR_GLYPH_SCALE) {
+  const buf = await taskbarPngBuffer(source, size, scale);
+  fs.writeFileSync(outPath, buf);
+}
+
+async function taskbarPngBuffer(source, size, scale = TASKBAR_GLYPH_SCALE) {
+  const inner = Math.min(size, Math.round(size * scale));
+  const offset = Math.round((size - inner) / 2);
+  const logo = await sharp(source)
+    .resize(inner, inner, {
+      fit: 'contain',
+      background: { r: 0, g: 0, b: 0, alpha: 0 },
+      kernel: sharp.kernel.lanczos3,
+    })
+    .png()
+    .toBuffer();
+  return sharp({
+    create: {
+      width: size,
+      height: size,
+      channels: 4,
+      background: { r: 0, g: 0, b: 0, alpha: 0 },
+    },
+  })
+    .composite([{ input: logo, left: offset, top: offset }])
+    .png()
+    .toBuffer();
+}
+
+async function writeTaskbarIco(source, outPath) {
+  const sizes = [16, 32, 48, 256];
+  const bufs = await Promise.all(sizes.map((size) => taskbarPngBuffer(source, size)));
+  fs.writeFileSync(outPath, await toIco(bufs));
 }
 
 // TikTok-style app icon: pure black tile + white logo.
@@ -119,21 +159,26 @@ if (!fs.existsSync(taskbarIcoSource)) {
 }
 
 const taskbarMaster = await sharp(largestPngFromIco(taskbarIcoSource))
-  .resize(256, 256, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
+  .trim({ threshold: 8 })
   .png()
   .toBuffer();
 
-fs.copyFileSync(taskbarIcoSource, path.join(buildDir, 'icon.ico'));
-fs.copyFileSync(taskbarIcoSource, path.join(buildDir, 'desktop-icon.ico'));
-fs.copyFileSync(taskbarIcoSource, path.join(iconsDir, 'taskbar.ico'));
-await writeIcon(taskbarMaster, path.join(iconsDir, 'taskbar-16.png'), 16);
-await writeIcon(taskbarMaster, path.join(iconsDir, 'taskbar-32.png'), 32);
-await writeIcon(taskbarMaster, path.join(iconsDir, 'taskbar-256.png'), 256);
-await writeIcon(taskbarMaster, path.join(iconsDir, 'icon.png'), 256);
-await writeIcon(taskbarMaster, path.join(buildDir, 'icon.png'), 512);
-await writeIcon(taskbarMaster, path.join(iconsDir, 'window-icon.png'), 256);
+const iconIco = path.join(buildDir, 'icon.ico');
+const desktopIco = path.join(buildDir, 'desktop-icon.ico');
+const trayIco = path.join(iconsDir, 'taskbar.ico');
+await writeTaskbarIco(taskbarMaster, iconIco);
+await writeTaskbarIco(taskbarMaster, desktopIco);
+await writeTaskbarIco(taskbarMaster, trayIco);
+await writeTaskbarSizedIcon(taskbarMaster, path.join(iconsDir, 'taskbar-16.png'), 16);
+await writeTaskbarSizedIcon(taskbarMaster, path.join(iconsDir, 'taskbar-32.png'), 32);
+await writeTaskbarSizedIcon(taskbarMaster, path.join(iconsDir, 'taskbar-256.png'), 256);
+await writeTaskbarSizedIcon(taskbarMaster, path.join(iconsDir, 'icon.png'), 256);
+await writeTaskbarSizedIcon(taskbarMaster, path.join(buildDir, 'icon.png'), 512);
+await writeTaskbarSizedIcon(taskbarMaster, path.join(iconsDir, 'window-icon.png'), 256);
 
-console.log('Desktop/taskbar icons from taskbar-icon-fern-moss.ico');
+console.log(
+  `Desktop/taskbar icons from taskbar-icon-fern-moss.ico (glyph scale ${TASKBAR_GLYPH_SCALE})`,
+);
 await writeIcon(lightSource, path.join(publicDir, 'favicon.png'), 512);
 await writeIcon(darkSource, path.join(publicDir, 'favicon-dark.png'), 512);
 await writeIcon(lightSource, path.join(publicDir, 'logo-icon.png'), 512);
