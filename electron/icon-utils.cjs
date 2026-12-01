@@ -43,11 +43,8 @@ function getTrayIcon(palette, theme) {
   return getBrandIcon(palette, theme, 16) ?? nativeImage.createEmpty();
 }
 
-function getWindowIcon(_palette, _theme) {
-  const windowIcon = loadIconFromFile('window-icon.png');
-  if (windowIcon) return windowIcon;
-
-  return getBrandIcon('default', 'light', 256) ?? loadIconFromSvg('#6366f1', 256);
+function getWindowIcon(palette, contrastTheme) {
+  return getBrandIcon(palette, contrastTheme, 256) ?? loadIconFromSvg('#6366f1', 256);
 }
 
-module.exports = { getTrayIcon, getWindowIcon, logoSvg };
+module.exports = { getTrayIcon, getWindowIcon, getBrandIcon, logoSvg };

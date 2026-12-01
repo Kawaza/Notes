@@ -193,6 +193,24 @@ interface Store extends AppData {
   openNoteByTitle: (title: string) => boolean;
 }
 
+/** Local-only fields: never overwritten by cloud merge. */
+function deviceLocalFromAppData(data: Partial<AppData>): Partial<AppData> {
+  return {
+    selectedFolderId: data.selectedFolderId,
+    selectedNoteId: data.selectedNoteId ?? null,
+    viewMode: data.viewMode,
+    selectedTag: data.selectedTag ?? null,
+    mobileLandscapeFocus: data.mobileLandscapeFocus ?? false,
+    sidebarShowPersonalFolders: data.sidebarShowPersonalFolders ?? true,
+    sidebarShowArchive: data.sidebarShowArchive ?? true,
+    sidebarShowWorkspace: data.sidebarShowWorkspace ?? true,
+    trayIconContrast:
+      data.trayIconContrast === 'light' || data.trayIconContrast === 'dark'
+        ? data.trayIconContrast
+        : 'auto',
+  };
+}
+
 function getPersistableData(state: Store): AppData {
   return {
     folders: state.folders,
@@ -512,10 +530,12 @@ export const useStore = create<Store>((set, get) => ({
       }
 
       skipCloudPush = true;
+      const localDevice = deviceLocalFromAppData(getPersistableData(current));
       set({
         ...migrateData({
           ...getPersistableData(current),
           ...merged,
+          ...localDevice,
         }),
         syncStatus: 'synced',
         syncError: null,
@@ -620,16 +640,14 @@ export const useStore = create<Store>((set, get) => ({
             raw = {
               ...(raw ?? defaultData),
               ...merged,
-              selectedFolderId: raw?.selectedFolderId ?? defaultData.selectedFolderId,
-              selectedNoteId: raw?.selectedNoteId ?? null,
-              viewMode: raw?.viewMode ?? defaultData.viewMode,
-              selectedTag: raw?.selectedTag ?? null,
+              ...deviceLocalFromAppData(raw ?? {}),
             };
           } else if (cloud && (!raw || !hasSyncContent(getSyncPayload(migrateData(raw) as Store)))) {
             markCloudApplied(cloud.updatedAt);
             raw = {
               ...defaultData,
               ...cloud.payload,
+              ...deviceLocalFromAppData(raw ?? {}),
             };
           }
           if (!isStale()) set({ syncStatus: 'synced', syncError: null, needsVaultUnlock: false });
@@ -729,10 +747,12 @@ export const useStore = create<Store>((set, get) => ({
 
     skipCloudPush = true;
     const current = get();
+    const localDevice = deviceLocalFromAppData(getPersistableData(current));
     set({
       ...migrateData({
         ...getPersistableData(current),
         ...merged,
+        ...localDevice,
       }),
       syncStatus: 'syncing',
       syncError: null,
@@ -785,10 +805,12 @@ export const useStore = create<Store>((set, get) => ({
             const localJson = JSON.stringify(payloadToPush);
             if (mergedJson !== localJson) {
               skipCloudPush = true;
+              const localDevice = deviceLocalFromAppData(getPersistableData(get()));
               set({
                 ...migrateData({
                   ...getPersistableData(get()),
                   ...merged,
+                  ...localDevice,
                 }),
               });
               skipCloudPush = false;
@@ -1070,6 +1092,7 @@ export const useStore = create<Store>((set, get) => ({
   setTrayIconContrast: (trayIconContrast) => {
     set({ trayIconContrast });
     scheduleSave(get);
+    if (get().hydrated) void get().persistLocal();
   },
 
   requestFolderDialog: (type) => set({ folderDialogRequest: type }),

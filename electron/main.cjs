@@ -74,6 +74,20 @@ function getDataPath() {
   return path.join(app.getPath('userData'), 'notes-data.json');
 }
 
+function readBrandPrefsFromDisk() {
+  try {
+    const dataPath = getDataPath();
+    if (!fs.existsSync(dataPath)) return;
+    const data = JSON.parse(fs.readFileSync(dataPath, 'utf-8'));
+    if (typeof data.colorPalette === 'string') brandPalette = data.colorPalette;
+    if (data.theme === 'light' || data.theme === 'dark') brandTheme = data.theme;
+    const c = data.trayIconContrast;
+    if (c === 'auto' || c === 'light' || c === 'dark') trayIconContrast = c;
+  } catch (err) {
+    console.warn('Could not read brand prefs from disk:', err);
+  }
+}
+
 function getBackupPath() {
   return path.join(app.getPath('userData'), 'notes-data.json.bak');
 }
@@ -118,12 +132,13 @@ function trayIconTheme() {
 }
 
 function applyBrandIcons() {
-  const trayIcon = getTrayIcon(brandPalette, trayIconTheme());
+  const contrastTheme = trayIconTheme();
+  const trayIcon = getTrayIcon(brandPalette, contrastTheme);
   if (tray && !trayIcon.isEmpty()) {
     tray.setImage(trayIcon);
   }
   if (mainWindow && !mainWindow.isDestroyed()) {
-    const windowIcon = getWindowIcon(brandPalette, brandTheme);
+    const windowIcon = getWindowIcon(brandPalette, contrastTheme);
     if (!windowIcon.isEmpty()) {
       mainWindow.setIcon(windowIcon);
     }
@@ -157,7 +172,7 @@ function createWindow() {
     minHeight: 600,
     show: false,
     title: 'Dino',
-    icon: getWindowIcon(brandPalette, brandTheme),
+    icon: getWindowIcon(brandPalette, trayIconTheme()),
     backgroundColor: '#ffffff',
     autoHideMenuBar: true,
     webPreferences: {
@@ -404,6 +419,7 @@ if (gotTheLock) {
   app.whenReady().then(() => {
     const bootUrl = extractAuthCallbackUrl(process.argv);
     if (bootUrl) pendingAuthCallbackUrl = bootUrl;
+    readBrandPrefsFromDisk();
     createWindow();
     createTray();
     nativeTheme.on('updated', () => applyBrandIcons());

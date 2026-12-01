@@ -148,7 +148,9 @@ export function SettingsAppearancePanel() {
           <div>
             <p className="text-sm font-medium mb-2 text-foreground">Taskbar & tray icon</p>
             <p className="text-xs text-muted-foreground mb-3">
-              Windows picks light or dark logos automatically. Override if your pinned icon is hard to see.
+              Changes the tray icon and the taskbar button while Dino is open. Auto follows Windows;
+              use Light on dark taskbars and Dark on light taskbars. Pinned shortcuts may still use the
+              installer icon until you repin.
             </p>
             <div className="grid grid-cols-3 gap-3">
               {(
