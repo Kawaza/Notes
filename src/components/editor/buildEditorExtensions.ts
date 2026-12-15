@@ -18,7 +18,7 @@ import { WorkspaceMemberMention } from '../WorkspaceMemberMentionExtension';
 import { NoteComment } from '../NoteCommentExtension';
 import { editorWideDropcursor } from '../../utils/editorWideDropcursor';
 import { Callout } from './CalloutExtension';
-import { createDinoCodeBlock } from './DinoCodeBlock';
+import { CodeBlockSelectAll, createDinoCodeBlock } from './DinoCodeBlock';
 import { EditorMarkdownInputRules } from './editorInputRules';
 const lowlight = createLowlight(common);
 if (lowlight.registered('xml')) {
@@ -46,6 +46,7 @@ export function buildEditorExtensions(imagePreviewTouch: boolean) {
       heading: { levels: [1, 2, 3] },
     }),
     createDinoCodeBlock(lowlight),
+    CodeBlockSelectAll,
     Callout,
     DinoTable,
     TableRow,

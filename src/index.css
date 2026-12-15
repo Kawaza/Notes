@@ -396,6 +396,10 @@ body {
   color: inherit;
 }
 
+.prose-editor pre.dino-code-block ::selection {
+  background-color: color-mix(in srgb, var(--color-primary) 42%, transparent);
+}
+
 .prose-editor .is-empty::before {
   content: attr(data-placeholder);
   float: left;
