@@ -54,7 +54,25 @@ export function buildEditorExtensions(imagePreviewTouch: boolean) {
     DinoTableCell,
     TextStyle,
     Color.configure({ types: ['textStyle'] }),
-    Highlight.configure({ multicolor: true }),
+    Highlight.extend({
+      addAttributes() {
+        return {
+          ...this.parent?.(),
+          color: {
+            default: null,
+            parseHTML: (element: HTMLElement) =>
+              element.getAttribute('data-color') || element.style.backgroundColor || null,
+            renderHTML: (attributes: { color?: string | null }) => {
+              if (!attributes.color) return {};
+              return {
+                'data-color': attributes.color,
+                style: `background-color: ${attributes.color}; color: #000000`,
+              };
+            },
+          },
+        };
+      },
+    }).configure({ multicolor: true }),
     EditorMarkdownInputRules,
     NodeRange,
     Placeholder.configure({ placeholder: 'Type / for commands' }),

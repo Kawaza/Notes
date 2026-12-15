@@ -100,6 +100,7 @@ body {
 .editor-color-glyph[data-mode='background'] {
   border-radius: 3px;
   background: var(--editor-color-glyph-fill);
+  color: #000;
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-border) 65%, transparent);
 }
 
@@ -564,6 +565,11 @@ body.dino-table-dragging * {
 .prose-editor mark {
   border-radius: 2px;
   padding: 0.05em 0.1em;
+  color: #000 !important;
+}
+
+.prose-editor mark * {
+  color: #000 !important;
 }
 
 /* Styled hyperlinks */

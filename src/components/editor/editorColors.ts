@@ -20,7 +20,6 @@ export const BACKGROUND_COLOR_OPTIONS = [
   { label: 'Blue', value: '#a5d8ff' },
   { label: 'Purple', value: '#eebefa' },
   { label: 'Grey', value: '#e9ecef' },
-  { label: 'Black', value: '#000000' },
 ] as const;
 
 /** @deprecated use TEXT_COLOR_OPTIONS */
