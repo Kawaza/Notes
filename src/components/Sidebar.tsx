@@ -1038,12 +1038,12 @@ export function Sidebar({ forceDrawer = false }: { forceDrawer?: boolean } = {})
 
   return (
     <aside
-      className={`flex flex-col w-56 shrink-0 border-r border-border bg-sidebar h-full ${
+      className={`flex flex-col w-56 shrink-0 border-r border-border bg-sidebar ${
         useDrawer
-          ? `fixed inset-y-0 left-0 z-40 shadow-xl transition-transform duration-200 ease-out ${
+          ? `fixed left-0 z-40 top-[env(safe-area-inset-top,0px)] bottom-0 shadow-xl transition-transform duration-200 ease-out ${
               mobileNavOpen ? 'translate-x-0' : '-translate-x-full'
             }`
-          : 'relative'
+          : 'relative h-full'
       }`}
     >
       <QuickLinkDialog

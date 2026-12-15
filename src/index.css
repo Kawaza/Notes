@@ -40,6 +40,18 @@ html, body, #root {
   height: 100%;
   margin: 0;
   padding: 0;
+  background: var(--color-background);
+}
+
+.ios-status-bar-shield {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: env(safe-area-inset-top, 0px);
+  background: var(--color-background);
+  z-index: 80;
+  pointer-events: none;
 }
 
 body {
@@ -57,7 +69,14 @@ body {
 
 @media (max-width: 767px) {
   .prose-editor.editor-prose-inset {
-    padding-left: 2.5rem;
+    padding-left: 3.75rem;
+  }
+
+  .editor-shell .drag-handle,
+  .editor-shell .editor-drag-gutter {
+    left: max(6px, env(safe-area-inset-left)) !important;
+    visibility: visible !important;
+    pointer-events: auto !important;
   }
 }
 

@@ -79,6 +79,33 @@ const EDITOR_DRAG_HANDLE_NESTED: NestedOptions = {
   ],
 };
 
+function placeMobileBlockGutter(
+  editor: Editor,
+  posRef: { current: number | null },
+  typeRef: { current: string | null },
+) {
+  if (!window.matchMedia('(max-width: 767px)').matches) return;
+  const { $from } = editor.state.selection;
+  const pos = $from.depth >= 1 ? $from.before(1) : 0;
+  const node = editor.state.doc.nodeAt(pos);
+  if (!node) return;
+  posRef.current = pos;
+  typeRef.current = node.type.name;
+  const blockEl = gutterBlockElement(editor.view, pos, node.type.name);
+  const gutter = editor.view.dom.parentElement?.querySelector('.editor-drag-gutter') as HTMLElement | null;
+  if (!blockEl || !gutter) return;
+  const parent = (gutter.offsetParent as HTMLElement | null) ?? gutter.parentElement;
+  if (!parent) return;
+  const blockRect = blockEl.getBoundingClientRect();
+  const parentRect = parent.getBoundingClientRect();
+  const gutterH = 28;
+  const top = blockRect.top - parentRect.top + Math.max(0, (Math.min(blockRect.height, 32) - gutterH) / 2);
+  gutter.style.top = `${Math.max(0, top)}px`;
+  gutter.style.visibility = 'visible';
+  gutter.style.pointerEvents = 'auto';
+  gutter.dataset.gutterActive = 'true';
+}
+
 function textPosForBlockInsert(doc: Editor['state']['doc'], blockPos: number): number {
   const node = doc.nodeAt(blockPos);
   if (!node) return blockPos;
@@ -522,11 +549,13 @@ export function RichTextEditor({
       refreshTaskMentionMenu(ed);
       refreshMemberMentionMenu(ed);
       refreshInsertMenu(ed);
+      placeMobileBlockGutter(ed, dragBlockPosRef, dragBlockTypeRef);
     },
     onUpdate: ({ editor: ed }) => {
       refreshTaskMentionMenu(ed);
       refreshMemberMentionMenu(ed);
       refreshInsertMenu(ed);
+      placeMobileBlockGutter(ed, dragBlockPosRef, dragBlockTypeRef);
       const html = ed.getHTML();
       lastEmittedHtmlRef.current = html;
       suppressExternalSyncUntilRef.current = Date.now() + 800;
@@ -1076,7 +1105,9 @@ export function RichTextEditor({
               <button
                 type="button"
                 draggable={false}
+                onPointerDown={(e) => e.stopPropagation()}
                 onMouseDown={(e) => e.stopPropagation()}
+                onDragStart={(e) => e.preventDefault()}
                 onClick={(e) => {
                   e.stopPropagation();
                   openPlusInsertMenu();

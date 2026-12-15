@@ -15,4 +15,8 @@ export const COLOR_PALETTES: { id: ColorPalette; name: string; preview: string }
 export function applyPalette(palette: ColorPalette, theme: 'light' | 'dark') {
   document.documentElement.setAttribute('data-palette', palette);
   document.documentElement.classList.toggle('dark', theme === 'dark');
+  const background = getComputedStyle(document.documentElement)
+    .getPropertyValue('--color-background')
+    .trim();
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', background || '#ffffff');
 }

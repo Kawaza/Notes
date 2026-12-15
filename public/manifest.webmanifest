@@ -4,8 +4,8 @@
   "description": "Personal notes with folders, calendar, and sync",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#000000",
-  "theme_color": "#6366f1",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
   "icons": [
     {
       "src": "/pwa-icon-1024.png",

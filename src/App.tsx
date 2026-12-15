@@ -469,6 +469,7 @@ export default function App() {
       onDragCancel={clearDragState}
     >
       <div className="h-[100dvh] flex flex-col overflow-hidden overflow-x-hidden bg-background text-foreground safe-area-padding">
+        <div className="ios-status-bar-shield md:hidden" aria-hidden />
         <UpdateBanner
           state={bannerState}
           onDownload={downloadUpdate}
@@ -484,7 +485,7 @@ export default function App() {
           {usePhoneLayout && mobileNavOpen && (
             <button
               type="button"
-              className={`fixed inset-0 z-30 bg-black/40 ${landscapeFocusActive ? '' : 'md:hidden'}`}
+              className={`fixed left-0 right-0 bottom-0 top-[env(safe-area-inset-top,0px)] z-30 bg-black/40 ${landscapeFocusActive ? '' : 'md:hidden'}`}
               onClick={() => setMobileNavOpen(false)}
               aria-label="Close menu"
             />
