@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Editor } from '@tiptap/core';
-import { ChevronDown, Search } from 'lucide-react';
+import { Check, ChevronDown, ChevronsDownUp, ChevronsUpDown, Copy, Search } from 'lucide-react';
 import { CODE_LANGUAGE_OPTIONS } from '../constants/codeLanguages';
 
 function currentLanguage(editor: Editor): string {
@@ -26,11 +26,13 @@ function findActivePre(editor: Editor): DOMRect | null {
 
 export function EditorCodeBlockLanguageAffix({ editor }: { editor: Editor }) {
   const [open, setOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
   const [query, setQuery] = useState('');
   const [preRect, setPreRect] = useState<DOMRect | null>(null);
   const active = currentLanguage(editor);
 
   const label = CODE_LANGUAGE_OPTIONS.find((o) => o.value === active)?.label ?? 'Plain text';
+  const collapsed = Boolean(editor.getAttributes('codeBlock').collapsed);
 
   const options = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -71,12 +73,41 @@ export function EditorCodeBlockLanguageAffix({ editor }: { editor: Editor }) {
   const top = preRect.top + 10;
   const right = window.innerWidth - preRect.right + 10;
 
+  const copyCode = () => {
+    const { $from } = editor.state.selection;
+    for (let depth = $from.depth; depth > 0; depth -= 1) {
+      if ($from.node(depth).type.name !== 'codeBlock') continue;
+      const text = $from.node(depth).textContent;
+      void navigator.clipboard.writeText(text).then(() => {
+        setCopied(true);
+        window.setTimeout(() => setCopied(false), 1500);
+      });
+      return;
+    }
+  };
+
   return createPortal(
     <div
-      className="fixed z-[60]"
+      className="fixed z-[60] flex items-center gap-1"
       style={{ top, right, left: 'auto' }}
       onMouseDown={(e) => e.preventDefault()}
     >
+      <button
+        type="button"
+        onClick={() => editor.chain().focus().updateAttributes('codeBlock', { collapsed: !collapsed }).run()}
+        className="flex items-center gap-1 rounded-md border border-border/80 bg-background/95 backdrop-blur-sm px-2 py-1 text-[11px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground shadow-md"
+      >
+        {collapsed ? <ChevronsUpDown size={13} /> : <ChevronsDownUp size={13} />}
+        {collapsed ? 'Expand' : 'Collapse'}
+      </button>
+      <button
+        type="button"
+        onClick={copyCode}
+        className="flex items-center gap-1 rounded-md border border-border/80 bg-background/95 backdrop-blur-sm px-2 py-1 text-[11px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground shadow-md"
+      >
+        {copied ? <Check size={13} /> : <Copy size={13} />}
+        {copied ? 'Copied' : 'Copy code'}
+      </button>
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}

@@ -2,6 +2,8 @@ import { useEffect } from 'react';
 import { useCompanyStore } from '../store/companyStore';
 import { fetchWorkspaceNoteById } from '../sync/workspaceContentSync';
 import { subscribeCompanyWorkspace } from '../sync/workspaceCompanyRealtime';
+import { subscribeUserNotifications } from '../sync/userNotifications';
+import { useAuthStore } from '../store/authStore';
 
 let workspaceTreeRefreshTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -15,12 +17,18 @@ function scheduleWorkspaceTreeRefresh() {
 
 /** Push teammate workspace edits into the local company store. */
 export function useWorkspaceCompanyRealtime(enabled: boolean) {
+  const userId = useAuthStore((s) => s.user?.id ?? null);
   const companyIdKey = useCompanyStore((s) =>
     s.companies
       .map((c) => c.id)
       .sort()
       .join('|'),
   );
+
+  useEffect(() => {
+    if (!enabled || !userId) return;
+    return subscribeUserNotifications(userId);
+  }, [enabled, userId]);
 
   useEffect(() => {
     if (!enabled || !companyIdKey) return;

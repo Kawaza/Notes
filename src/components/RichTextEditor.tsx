@@ -1,7 +1,6 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { LightboxImage } from './ImageLightbox';
 import { useEditor, EditorContent } from '@tiptap/react';
-import { BubbleMenu } from '@tiptap/react/menus';
 import DragHandle from '@tiptap/extension-drag-handle-react';
 import {
   defaultComputePositionConfig,
@@ -13,38 +12,10 @@ import {
   editorGutterGuardKey,
   setGutterActive,
 } from './EditorGutterGuardPlugin';
-import { Extension, type Editor } from '@tiptap/core';
-import StarterKit from '@tiptap/starter-kit';
-import CodeBlockLowlight from '@tiptap/extension-code-block-lowlight';
-import Placeholder from '@tiptap/extension-placeholder';
-import TaskList from '@tiptap/extension-task-list';
-import TaskItem from '@tiptap/extension-task-item';
-import Link from '@tiptap/extension-link';
-import { common, createLowlight } from 'lowlight';
+import type { Editor } from '@tiptap/core';
 import { EditorCodeBlockLanguageAffix } from './EditorCodeBlockLanguageAffix';
-import { editorWideDropcursor } from '../utils/editorWideDropcursor';
-import {
-  Bold,
-  Italic,
-  Strikethrough,
-  Heading1,
-  Heading2,
-  Heading3,
-  List,
-  ListOrdered,
-  CheckSquare,
-  Code2,
-  Code,
-  ImageIcon,
-  Link2,
-  Unlink,
-  ClipboardList,
-  Plus,
-  Minus,
-  MessageSquare,
-  Type,
-  GripVertical,
-} from 'lucide-react';
+import { EditorCalloutColorAffix } from './editor/EditorCalloutColorAffix';
+import { Plus, GripVertical } from 'lucide-react';
 import type { NoteAttachment } from '../types';
 import { hydrateNoteHtmlContent } from '../utils/noteImageStorage';
 import { hydrateWorkspaceTaskMentionsInHtml } from '../utils/workspaceTaskMentionHtml';
@@ -55,7 +26,6 @@ import { CommentThreadPanel } from './CommentThreadPanel';
 import { useAuthStore } from '../store/authStore';
 import { useCompanyStore } from '../store/companyStore';
 import { profileFullName } from '../types/profile';
-import { NoteImage } from './NoteImageExtension';
 import {
   captureMobileEditorScroll,
   createMobileEditorScrollGuard,
@@ -65,9 +35,6 @@ import {
   scrollMobileSelectionIntoView,
 } from '../utils/mobileEditorScroll';
 import { editorHtmlEquivalent } from '../utils/editorHtml';
-import { WorkspaceTaskMention } from './WorkspaceTaskMentionExtension';
-import { WorkspaceMemberMention } from './WorkspaceMemberMentionExtension';
-import { NoteComment } from './NoteCommentExtension';
 import type { MemberMentionSuggestion } from '../types/memberMention';
 import { resolveMentionedUserIdsFromText } from '../utils/workspaceContentNotifications';
 import { useMemberMentionSuggestions } from '../hooks/useMemberMentionSuggestions';
@@ -80,24 +47,18 @@ import {
   type NoteCommentReply,
 } from '../utils/noteCommentThread';
 import { clearEditorDropcursor } from '../utils/editorBlockDrag';
-const lowlight = createLowlight(common);
-if (lowlight.registered('xml')) {
-  lowlight.registerAlias({ html: 'xml' });
-}
-
-const EditorWideDropcursor = Extension.create({
-  name: 'editorWideDropcursor',
-  addProseMirrorPlugins() {
-    return [
-      editorWideDropcursor({
-        color: 'var(--color-primary)',
-        width: 3,
-        class: 'prose-editor-dropcursor',
-      }),
-    ];
-  },
-});
-
+import { buildEditorExtensions } from './editor/buildEditorExtensions';
+import {
+  EditorInsertMenuPanel,
+  getSlashInsertMenu,
+  insertMenuAnchor,
+  type InsertBlockItem,
+} from './editor/insertBlockCatalog';
+import { EditorFormattingBubble } from './editor/EditorFormattingBubble';
+import { EditorTableChrome } from './editor/EditorTableChrome';
+import { EditorDragContextMenu } from './editor/EditorDragContextMenu';
+import { findActiveMemberMention, filterMemberMentionOptions } from '../utils/memberMentionText';
+import { MemberMentionMenu } from './MemberMentionMenu';
 const EDITOR_GUTTER_LEFT_PX = -10;
 const EDITOR_GUTTER_ROW_HEIGHT_PX = 28;
 
@@ -155,261 +116,6 @@ function virtualGutterRect(blockEl: HTMLElement, blockType: string): DOMRect {
   const gutterH = EDITOR_GUTTER_ROW_HEIGHT_PX;
   const top = rect.top + Math.max(0, (rect.height - gutterH) / 2);
   return new DOMRect(rect.left, top, rect.width, gutterH);
-}
-
-function MenuIconButton({
-  onClick,
-  active,
-  children,
-  title,
-  className = '',
-}: {
-  onClick: () => void;
-  active?: boolean;
-  children: React.ReactNode;
-  title: string;
-  className?: string;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      title={title}
-      className={`p-1.5 rounded-md transition-colors cursor-pointer ${className} ${
-        active
-          ? 'bg-primary/15 text-primary'
-          : 'text-muted-foreground hover:bg-muted hover:text-foreground'
-      }`}
-    >
-      {children}
-    </button>
-  );
-}
-
-type InsertBlockItem = {
-  id: string;
-  label: string;
-  hint?: string;
-  icon: React.ReactNode;
-  keywords: string[];
-  run: (editor: Editor) => void;
-};
-
-const INSERT_MENU_WIDTH_PX = 340;
-const INSERT_MENU_MAX_HEIGHT_PX = 420;
-
-function insertMenuAnchor(editor: Editor, atPos: number) {
-  const coords = editor.view.coordsAtPos(atPos);
-  const pad = 12;
-  const gap = 8;
-  const maxHeight = Math.min(INSERT_MENU_MAX_HEIGHT_PX, Math.round(window.innerHeight * 0.65));
-  const menuWidth = Math.min(INSERT_MENU_WIDTH_PX, window.innerWidth - pad * 2);
-  const left = Math.max(pad, Math.min(coords.left, window.innerWidth - menuWidth - pad));
-
-  const belowTop = coords.bottom + gap;
-  const spaceBelow = window.innerHeight - pad - belowTop;
-  const spaceAbove = coords.top - gap - pad;
-  const minComfortable = Math.min(maxHeight, 220);
-
-  let top: number;
-  if (spaceBelow >= minComfortable || spaceBelow >= spaceAbove) {
-    top = belowTop;
-  } else {
-    top = coords.top - gap - maxHeight;
-  }
-  top = Math.max(pad, Math.min(top, window.innerHeight - pad - 64));
-  return { top, left };
-}
-
-function getSlashInsertMenu(editor: Editor) {
-  const { from, $from } = editor.state.selection;
-  if (!$from.parent.isTextblock) return null;
-  const textBefore = $from.parent.textBetween(0, $from.parentOffset, undefined, '\ufffc');
-  const match = textBefore.match(/(?:^|\s)\/([^\s/]*)$/);
-  if (!match) return null;
-  const filter = match[1] ?? '';
-  const slashFrom = from - filter.length - 1;
-  const anchor = insertMenuAnchor(editor, from);
-  return {
-    slashFrom,
-    filter,
-    top: anchor.top,
-    left: anchor.left,
-  };
-}
-
-function EditorInsertMenuPanel({
-  filter,
-  top,
-  left,
-  onPick,
-  onClose,
-  onInsertImage,
-}: {
-  filter: string;
-  top: number;
-  left: number;
-  onPick: (item: InsertBlockItem) => void;
-  onClose: () => void;
-  onInsertImage: () => void;
-}) {
-  const items: InsertBlockItem[] = useMemo(() => {
-    const base: InsertBlockItem[] = [
-      {
-        id: 'text',
-        label: 'Text',
-        hint: 'Plain paragraph',
-        icon: <Type size={16} />,
-        keywords: ['text', 'paragraph', 'normal'],
-        run: (ed) => ed.chain().focus().setParagraph().run(),
-      },
-      {
-        id: 'h1',
-        label: 'Heading 1',
-        hint: '#',
-        icon: <Heading1 size={16} />,
-        keywords: ['heading', 'h1', 'title'],
-        run: (ed) => ed.chain().focus().setHeading({ level: 1 }).run(),
-      },
-      {
-        id: 'h2',
-        label: 'Heading 2',
-        hint: '##',
-        icon: <Heading2 size={16} />,
-        keywords: ['heading', 'h2', 'subtitle'],
-        run: (ed) => ed.chain().focus().setHeading({ level: 2 }).run(),
-      },
-      {
-        id: 'h3',
-        label: 'Heading 3',
-        hint: '###',
-        icon: <Heading3 size={16} />,
-        keywords: ['heading', 'h3'],
-        run: (ed) => ed.chain().focus().setHeading({ level: 3 }).run(),
-      },
-      {
-        id: 'bullet',
-        label: 'Bulleted list',
-        icon: <List size={16} />,
-        keywords: ['bullet', 'list', 'ul'],
-        run: (ed) => ed.chain().focus().toggleBulletList().run(),
-      },
-      {
-        id: 'ordered',
-        label: 'Numbered list',
-        icon: <ListOrdered size={16} />,
-        keywords: ['numbered', 'list', 'ol'],
-        run: (ed) => ed.chain().focus().toggleOrderedList().run(),
-      },
-      {
-        id: 'task',
-        label: 'To-do list',
-        icon: <CheckSquare size={16} />,
-        keywords: ['todo', 'task', 'checkbox', 'check'],
-        run: (ed) => ed.chain().focus().toggleTaskList().run(),
-      },
-      {
-        id: 'code',
-        label: 'Code block',
-        icon: <Code2 size={16} />,
-        keywords: ['code', 'snippet'],
-        run: (ed) => ed.chain().focus().toggleCodeBlock().run(),
-      },
-      {
-        id: 'divider',
-        label: 'Divider',
-        icon: <Minus size={16} />,
-        keywords: ['divider', 'line', 'hr', 'rule'],
-        run: (ed) => ed.chain().focus().setHorizontalRule().run(),
-      },
-      {
-        id: 'image',
-        label: 'Image',
-        icon: <ImageIcon size={16} />,
-        keywords: ['image', 'photo', 'picture', 'file'],
-        run: () => onInsertImage(),
-      },
-    ];
-    base.push({
-      id: 'task-mention',
-      label: 'Link task',
-      hint: 'task:',
-      icon: <ClipboardList size={16} />,
-      keywords: ['task', 'mention', 'company', 'workspace', 'link', 'personal'],
-      run: (ed) => ed.chain().focus().insertContent('task:').run(),
-    });
-    return base;
-  }, [onInsertImage]);
-
-  const q = filter.trim().toLowerCase();
-  const filtered = q
-    ? items.filter(
-        (item) =>
-          item.label.toLowerCase().includes(q) ||
-          item.keywords.some((k) => k.includes(q)),
-      )
-    : items;
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [onClose]);
-
-  const panelRef = useRef<HTMLDivElement>(null);
-
-  useLayoutEffect(() => {
-    const el = panelRef.current;
-    if (!el) return;
-    el.style.left = `${left}px`;
-    el.style.top = `${top}px`;
-    const pad = 12;
-    let rect = el.getBoundingClientRect();
-    if (rect.bottom > window.innerHeight - pad) {
-      const shiftedTop = Math.max(pad, top - (rect.bottom - window.innerHeight + pad));
-      el.style.top = `${shiftedTop}px`;
-      rect = el.getBoundingClientRect();
-    }
-    if (rect.top < pad) {
-      el.style.top = `${pad}px`;
-    }
-  }, [top, left, filtered.length]);
-
-  return (
-    <div
-      ref={panelRef}
-      data-editor-insert-menu
-      className="fixed z-[60] w-[min(340px,calc(100vw-24px))] max-h-[min(420px,65vh)] overflow-y-auto overscroll-contain rounded-xl border border-border bg-background shadow-xl py-1"
-      onMouseDown={(e) => e.preventDefault()}
-    >
-      <p className="px-3 pt-2 pb-1 text-[11px] font-medium text-muted-foreground uppercase tracking-wide">
-        {q ? 'Type to filter…' : 'Basic blocks'}
-      </p>
-      {filtered.length === 0 ? (
-        <p className="px-3 py-3 text-sm text-muted-foreground">No matches</p>
-      ) : (
-        filtered.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            onClick={() => onPick(item)}
-            className="w-full flex items-center gap-3 px-3 py-2 text-left text-sm hover:bg-muted cursor-pointer"
-          >
-            <span className="shrink-0 text-muted-foreground">{item.icon}</span>
-            <span className="flex-1 truncate">{item.label}</span>
-            {item.hint && (
-              <span className="text-xs text-muted-foreground/70 tabular-nums">{item.hint}</span>
-            )}
-          </button>
-        ))
-      )}
-      <p className="px-3 py-1.5 border-t border-border/60 text-[11px] text-muted-foreground">
-        Close menu <kbd className="px-1 rounded bg-muted font-mono text-[10px]">Esc</kbd>
-      </p>
-    </div>
-  );
 }
 
 function normalizeUrl(url: string): string {
@@ -490,6 +196,14 @@ export function RichTextEditor({
     top: number;
     left: number;
   } | null>(null);
+  const [memberMention, setMemberMention] = useState<{
+    query: string;
+    from: number;
+    top: number;
+    left: number;
+  } | null>(null);
+  const [memberMentionIndex, setMemberMentionIndex] = useState(0);
+  const [dragMenu, setDragMenu] = useState<{ pos: number; top: number; left: number } | null>(null);
   const [linkDialogUrl, setLinkDialogUrl] = useState('');
   const onAddAttachmentRef = useRef(onAddAttachment);
   onAddAttachmentRef.current = onAddAttachment;
@@ -535,50 +249,7 @@ export function RichTextEditor({
   }, [content, attachments, taskLinkSuggestions]);
 
   const extensions = useMemo(
-    () => [
-      StarterKit.configure({
-        codeBlock: false,
-        dropcursor: false,
-        heading: { levels: [1, 2, 3] },
-      }),
-      CodeBlockLowlight.configure({ lowlight }),
-      Placeholder.configure({ placeholder: 'Press / to insert blocks' }),
-      TaskList,
-      TaskItem.configure({ nested: true }),
-      NoteImage.configure({
-        inline: false,
-        allowBase64: true,
-        touchPreview: imagePreviewTouch,
-        resize: imagePreviewTouch
-          ? false
-          : {
-              enabled: true,
-              directions: ['bottom-right', 'bottom-left', 'top-right', 'top-left'],
-              minWidth: 80,
-              minHeight: 80,
-              alwaysPreserveAspectRatio: true,
-            },
-        HTMLAttributes: {
-          class: 'editor-image',
-          draggable: imagePreviewTouch ? 'false' : 'true',
-        },
-      }),
-      Link.configure({
-        openOnClick: true,
-        autolink: true,
-        linkOnPaste: true,
-        defaultProtocol: 'https',
-        HTMLAttributes: {
-          class: 'note-link',
-          rel: 'noopener noreferrer',
-          target: '_blank',
-        },
-      }),
-      WorkspaceTaskMention,
-      WorkspaceMemberMention,
-      NoteComment,
-      EditorWideDropcursor,
-    ],
+    () => buildEditorExtensions(imagePreviewTouch),
     [imagePreviewTouch],
   );
 
@@ -597,6 +268,25 @@ export function RichTextEditor({
     if (!insertMenuPinnedRef.current) {
       setInsertMenu(null);
     }
+  }, []);
+
+  const refreshMemberMentionMenu = useCallback((ed: Editor) => {
+    const { from } = ed.state.selection;
+    const start = Math.max(0, from - 64);
+    const textBefore = ed.state.doc.textBetween(start, from, '\n', '\0');
+    const active = findActiveMemberMention(textBefore, textBefore.length);
+    if (!active) {
+      setMemberMention(null);
+      return;
+    }
+    const coords = ed.view.coordsAtPos(from);
+    setMemberMention({
+      query: active.query,
+      from: from - (textBefore.length - active.replaceFrom),
+      top: coords.bottom + 6,
+      left: coords.left,
+    });
+    setMemberMentionIndex(0);
   }, []);
 
   const refreshTaskMentionMenu = useCallback((ed: Editor) => {
@@ -830,10 +520,12 @@ export function RichTextEditor({
     },
     onSelectionUpdate: ({ editor: ed }) => {
       refreshTaskMentionMenu(ed);
+      refreshMemberMentionMenu(ed);
       refreshInsertMenu(ed);
     },
     onUpdate: ({ editor: ed }) => {
       refreshTaskMentionMenu(ed);
+      refreshMemberMentionMenu(ed);
       refreshInsertMenu(ed);
       const html = ed.getHTML();
       lastEmittedHtmlRef.current = html;
@@ -843,6 +535,54 @@ export function RichTextEditor({
   });
 
   editorRef.current = editor;
+
+  const memberMentionOptions = useMemo(
+    () => (memberMention ? filterMemberMentionOptions(resolvedMemberMentions, memberMention.query) : []),
+    [memberMention, resolvedMemberMentions],
+  );
+
+  useEffect(() => {
+    if (!memberMention) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        event.stopPropagation();
+        setMemberMentionIndex((index) =>
+          memberMentionOptions.length === 0 ? 0 : (index + 1) % memberMentionOptions.length,
+        );
+      } else if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        event.stopPropagation();
+        setMemberMentionIndex((index) =>
+          memberMentionOptions.length === 0
+            ? 0
+            : (index - 1 + memberMentionOptions.length) % memberMentionOptions.length,
+        );
+      } else if (event.key === 'Escape') {
+        event.preventDefault();
+        setMemberMention(null);
+      } else if (event.key === 'Enter' || event.key === 'Tab') {
+        const member = memberMentionOptions[memberMentionIndex];
+        if (!member) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const ed = editorRef.current;
+        if (!ed) return;
+        ed.chain()
+          .focus()
+          .deleteRange({ from: memberMention.from, to: ed.state.selection.from })
+          .insertContent({
+            type: 'workspaceMemberMention',
+            attrs: { userId: member.userId, memberLabel: member.label },
+          })
+          .insertContent(' ')
+          .run();
+        setMemberMention(null);
+      }
+    };
+    document.addEventListener('keydown', onKey, true);
+    return () => document.removeEventListener('keydown', onKey, true);
+  }, [memberMention, memberMentionOptions, memberMentionIndex]);
 
   const taskMentionOptions = useMemo(() => {
     if (!taskMention) return [];
@@ -1349,79 +1089,31 @@ export function RichTextEditor({
               </button>
               <span
                 className="editor-gutter-drag"
-                title="Drag to move block"
+                title="Drag to move, click for actions"
                 aria-label="Drag block"
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  const pos = dragBlockPosRef.current;
+                  if (pos == null) return;
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  setDragMenu({ pos, top: rect.top, left: rect.right + 8 });
+                }}
               >
                 <GripVertical size={16} strokeWidth={1.75} />
               </span>
             </div>
           </DragHandle>
 
-          <BubbleMenu
+          <EditorFormattingBubble
             editor={editor}
-            className="flex flex-wrap items-center gap-0.5 rounded-lg border border-border bg-background shadow-lg px-1.5 py-1.5 max-w-[min(100vw-24px,420px)]"
-            options={{
-              placement: 'top',
-              offset: 12,
-              flip: {
-                padding: { top: 96, bottom: 16, left: 20, right: 20 },
-              },
-              shift: { padding: 20 },
-            }}
-            shouldShow={({ editor: ed, from, to }) =>
-              from !== to && !ed.isActive('codeBlock') && !ed.isActive('image')
-            }
-          >
-            <MenuIconButton
-              onClick={() => editor.chain().focus().toggleBold().run()}
-              active={editor.isActive('bold')}
-              title="Bold"
-            >
-              <Bold size={15} />
-            </MenuIconButton>
-            <MenuIconButton
-              onClick={() => editor.chain().focus().toggleItalic().run()}
-              active={editor.isActive('italic')}
-              title="Italic"
-            >
-              <Italic size={15} />
-            </MenuIconButton>
-            <MenuIconButton
-              onClick={() => editor.chain().focus().toggleStrike().run()}
-              active={editor.isActive('strike')}
-              title="Strikethrough"
-            >
-              <Strikethrough size={15} />
-            </MenuIconButton>
-            <MenuIconButton
-              onClick={() => editor.chain().focus().toggleCode().run()}
-              active={editor.isActive('code')}
-              title="Inline code"
-            >
-              <Code size={15} />
-            </MenuIconButton>
-            <div className="w-px h-5 bg-border mx-0.5" />
-            <MenuIconButton onClick={openLinkDialog} active={editor.isActive('link')} title="Link">
-              <Link2 size={15} />
-            </MenuIconButton>
-            {editor.isActive('link') && (
-              <MenuIconButton
-                onClick={() => editor.chain().focus().unsetLink().run()}
-                title="Remove link"
-              >
-                <Unlink size={15} />
-              </MenuIconButton>
-            )}
-            <MenuIconButton
-              onClick={openCommentDialog}
-              active={editor.isActive('noteComment')}
-              title="Comment"
-            >
-              <MessageSquare size={15} />
-            </MenuIconButton>
-          </BubbleMenu>
+            onOpenLinkDialog={openLinkDialog}
+            onOpenCommentDialog={openCommentDialog}
+          />
+          <EditorTableChrome editor={editor} />
 
           <EditorCodeBlockLanguageAffix editor={editor} />
+          <EditorCalloutColorAffix editor={editor} />
 
           {insertMenu && (
             <EditorInsertMenuPanel
@@ -1444,6 +1136,39 @@ export function RichTextEditor({
                   return;
                 }
                 runInsertItem(item);
+              }}
+            />
+          )}
+
+          {dragMenu && editor && (
+            <EditorDragContextMenu
+              editor={editor}
+              blockPos={dragMenu.pos}
+              top={dragMenu.top}
+              left={dragMenu.left}
+              onClose={() => setDragMenu(null)}
+            />
+          )}
+
+          {memberMention && (
+            <MemberMentionMenu
+              top={memberMention.top}
+              left={memberMention.left}
+              options={memberMentionOptions}
+              activeIndex={memberMentionIndex}
+              onPick={(member) => {
+                const ed = editorRef.current;
+                if (!ed) return;
+                ed.chain()
+                  .focus()
+                  .deleteRange({ from: memberMention.from, to: ed.state.selection.from })
+                  .insertContent({
+                    type: 'workspaceMemberMention',
+                    attrs: { userId: member.userId, memberLabel: member.label },
+                  })
+                  .insertContent(' ')
+                  .run();
+                setMemberMention(null);
               }}
             />
           )}

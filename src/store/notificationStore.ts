@@ -68,6 +68,7 @@ type NotificationState = {
     fromUserId: string | null;
     fromLabel: string;
     inComment?: boolean;
+    silent?: boolean;
   }) => void;
   pushWorkspaceComment: (input: {
     contentKind: WorkspaceContentKind;
@@ -145,36 +146,51 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
   },
 
   pushWorkspaceMention: (input) => {
-    const notification: AppNotification = {
-      id: uuidv4(),
-      type: 'workspace_mention',
-      contentKind: input.contentKind,
-      itemId: input.itemId,
-      folderId: input.folderId,
-      postTitle: input.postTitle,
-      fromUserId: input.fromUserId,
-      fromLabel: input.fromLabel,
-      inComment: input.inComment,
-      createdAt: new Date().toISOString(),
-      read: false,
-    };
-    const title = input.postTitle.trim() || (input.contentKind === 'task' ? 'Task' : 'Post');
-    const subtitle = input.inComment
-      ? `${input.fromLabel} mentioned you in a comment`
-      : `${input.fromLabel} mentioned you`;
-    const open: ToastOpenTarget =
-      input.contentKind === 'task'
-        ? { kind: 'workspace_task', taskId: input.itemId, folderId: input.folderId }
-        : { kind: 'workspace_note', noteId: input.itemId, folderId: input.folderId };
-    const toast: ToastNotice = {
-      id: uuidv4(),
-      notificationId: notification.id,
-      title,
-      subtitle,
-      expiresAt: Date.now() + TOAST_TTL_MS,
-      open,
-    };
-    set(appendNotification(notification, toast));
+    set((s) => {
+      const duplicate = s.items.some(
+        (n) =>
+          n.type === 'workspace_mention' &&
+          n.contentKind === input.contentKind &&
+          n.itemId === input.itemId &&
+          n.fromUserId === input.fromUserId &&
+          Boolean(n.inComment) === Boolean(input.inComment) &&
+          Date.now() - new Date(n.createdAt).getTime() < 60_000,
+      );
+      if (duplicate) return s;
+      const notification: AppNotification = {
+        id: uuidv4(),
+        type: 'workspace_mention',
+        contentKind: input.contentKind,
+        itemId: input.itemId,
+        folderId: input.folderId,
+        postTitle: input.postTitle,
+        fromUserId: input.fromUserId,
+        fromLabel: input.fromLabel,
+        inComment: input.inComment,
+        createdAt: new Date().toISOString(),
+        read: false,
+      };
+      const items = [notification, ...s.items].slice(0, MAX_ITEMS);
+      saveItems(items);
+      if (input.silent) return { items };
+      const title = input.postTitle.trim() || (input.contentKind === 'task' ? 'Task' : 'Post');
+      const subtitle = input.inComment
+        ? `${input.fromLabel} mentioned you in a comment`
+        : `${input.fromLabel} mentioned you`;
+      const open: ToastOpenTarget =
+        input.contentKind === 'task'
+          ? { kind: 'workspace_task', taskId: input.itemId, folderId: input.folderId }
+          : { kind: 'workspace_note', noteId: input.itemId, folderId: input.folderId };
+      const toast: ToastNotice = {
+        id: uuidv4(),
+        notificationId: notification.id,
+        title,
+        subtitle,
+        expiresAt: Date.now() + TOAST_TTL_MS,
+        open,
+      };
+      return { items, toasts: [...s.toasts, toast].slice(-4) };
+    });
   },
 
   pushWorkspaceComment: (input) => {

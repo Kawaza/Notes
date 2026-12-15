@@ -484,7 +484,7 @@ export const useCompanyStore = create<CompanyState>((set, get) => ({
           'assigneeId' in partial ? (partial.assigneeId ?? null) : existingBefore.assigneeId,
         updatedAt: existingBefore.updatedAt,
       };
-      maybeNotifyWorkspaceTaskContent(existingBefore, after);
+      maybeNotifyWorkspaceTaskContent(existingBefore, after, true);
     }
 
     void updateWorkspaceTaskRow(taskId, {
@@ -827,7 +827,7 @@ export const useCompanyStore = create<CompanyState>((set, get) => ({
     }));
 
     if (patch.content !== undefined) {
-      maybeNotifyWorkspaceNoteContent(current, afterNote);
+      maybeNotifyWorkspaceNoteContent(current, afterNote, true);
     }
 
     if (getWorkspaceNoteServerRevision(noteId) === undefined) {

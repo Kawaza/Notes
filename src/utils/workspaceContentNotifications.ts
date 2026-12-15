@@ -5,6 +5,7 @@ import type { WorkspaceNote, WorkspaceTask } from '../types/company';
 import type { MemberMentionSuggestion } from '../types/memberMention';
 import { memberDisplayName } from './memberDisplayName';
 import { parseNoteCommentReplies } from './noteCommentThread';
+import { sendMentionNotifications } from '../sync/userNotifications';
 
 type ParsedComment = {
   key: string;
@@ -89,6 +90,7 @@ function pushNewCommentMentionNotifications(
     postTitle: string;
     defaultFromUserId: string | null;
     companyId: string;
+    broadcast?: boolean;
   },
 ) {
   const prevByKey = new Map(prevComments.map((c) => [c.key, c]));
@@ -97,6 +99,23 @@ function pushNewCommentMentionNotifications(
     const prevMentioned = new Set(prevComment?.mentionedUserIds ?? []);
     const newlyMentioned = comment.mentionedUserIds.filter((id) => !prevMentioned.has(id));
     if (!viewerId || newlyMentioned.length === 0) continue;
+    const actorId = useAuthStore.getState().user?.id;
+    if (input.broadcast && actorId) {
+      sendMentionNotifications(
+        newlyMentioned
+          .filter((id) => id !== actorId)
+          .map((recipientId) => ({
+            recipientId,
+            companyId: input.companyId,
+            contentKind: input.contentKind,
+            itemId: input.itemId,
+            folderId: input.folderId,
+            postTitle: input.postTitle,
+            fromUserId: actorId,
+            inComment: true,
+          })),
+      );
+    }
     if (!newlyMentioned.includes(viewerId)) continue;
     const fromUserId = comment.authorUserId ?? input.defaultFromUserId;
     useNotificationStore.getState().pushWorkspaceMention({
@@ -119,6 +138,7 @@ export function workspaceContentMentionsChanged(
   const prev = parseWorkspaceContentHtml(prevHtml);
   const next = parseWorkspaceContentHtml(nextHtml);
   if (prevHtml === nextHtml) return false;
+  if (prev.memberMentionUserIds.join('|') !== next.memberMentionUserIds.join('|')) return true;
   const prevKeys = new Map(prev.comments.map((c) => [c.key, c.mentionedUserIds.join('|')]));
   for (const c of next.comments) {
     const before = prevKeys.get(c.key);
@@ -140,7 +160,11 @@ function fromLabelForUser(fromUserId: string | null, companyId: string): string 
 }
 
 
-export function maybeNotifyWorkspaceNoteContent(existing: WorkspaceNote | undefined, note: WorkspaceNote) {
+export function maybeNotifyWorkspaceNoteContent(
+  existing: WorkspaceNote | undefined,
+  note: WorkspaceNote,
+  broadcast = false,
+) {
   const userId = useAuthStore.getState().user?.id ?? null;
   if (!userId) return;
 
@@ -153,9 +177,25 @@ export function maybeNotifyWorkspaceNoteContent(existing: WorkspaceNote | undefi
 
   const prevMentions = new Set(prev.memberMentionUserIds);
   const newMentions = next.memberMentionUserIds.filter((id) => !prevMentions.has(id));
-  const fromUserId = note.createdBy;
+  const fromUserId = broadcast ? userId : note.createdBy;
   const fromLabel = fromLabelForUser(fromUserId, note.companyId);
   const title = note.title.trim() || 'Post';
+
+  if (broadcast) {
+    sendMentionNotifications(
+      newMentions
+        .filter((id) => id !== userId)
+        .map((recipientId) => ({
+          recipientId,
+          companyId: note.companyId,
+          contentKind: 'note' as const,
+          itemId: note.id,
+          folderId: note.folderId,
+          postTitle: title,
+          fromUserId: userId,
+        })),
+    );
+  }
 
   if (newMentions.includes(userId)) {
     useNotificationStore.getState().pushWorkspaceMention({
@@ -175,10 +215,15 @@ export function maybeNotifyWorkspaceNoteContent(existing: WorkspaceNote | undefi
     postTitle: title,
     defaultFromUserId: fromUserId,
     companyId: note.companyId,
+    broadcast,
   });
 }
 
-export function maybeNotifyWorkspaceTaskContent(existing: WorkspaceTask | undefined, task: WorkspaceTask) {
+export function maybeNotifyWorkspaceTaskContent(
+  existing: WorkspaceTask | undefined,
+  task: WorkspaceTask,
+  broadcast = false,
+) {
   const userId = useAuthStore.getState().user?.id ?? null;
   if (!userId) return;
 
@@ -191,9 +236,25 @@ export function maybeNotifyWorkspaceTaskContent(existing: WorkspaceTask | undefi
 
   const prevMentions = new Set(prev.memberMentionUserIds);
   const newMentions = next.memberMentionUserIds.filter((id) => !prevMentions.has(id));
-  const fromUserId = task.createdBy;
+  const fromUserId = broadcast ? userId : task.createdBy;
   const fromLabel = fromLabelForUser(fromUserId, task.companyId);
   const title = task.title.trim() || 'Task';
+
+  if (broadcast) {
+    sendMentionNotifications(
+      newMentions
+        .filter((id) => id !== userId)
+        .map((recipientId) => ({
+          recipientId,
+          companyId: task.companyId,
+          contentKind: 'task' as const,
+          itemId: task.id,
+          folderId: task.folderId,
+          postTitle: title,
+          fromUserId: userId,
+        })),
+    );
+  }
 
   if (newMentions.includes(userId)) {
     useNotificationStore.getState().pushWorkspaceMention({
@@ -213,5 +274,6 @@ export function maybeNotifyWorkspaceTaskContent(existing: WorkspaceTask | undefi
     postTitle: title,
     defaultFromUserId: fromUserId,
     companyId: task.companyId,
+    broadcast,
   });
 }
