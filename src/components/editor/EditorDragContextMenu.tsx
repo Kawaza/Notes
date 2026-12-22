@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import type { Editor } from '@tiptap/core';
 import { Copy, Trash2, Files, RemoveFormatting } from 'lucide-react';
 import { runTurnInto, type TurnIntoOption } from './turnInto';
+import { EditorFloatingMenu } from './EditorFloatingMenu';
 
 const TRANSFORMS: { id: TurnIntoOption; label: string }[] = [
   { id: 'paragraph', label: 'Text' },
@@ -64,9 +65,11 @@ export function EditorDragContextMenu({
   };
 
   return (
-    <div
-      className="editor-drag-context-menu fixed z-[140] w-52 rounded-lg border border-border bg-background py-1 shadow-xl"
-      style={{ top, left }}
+    <EditorFloatingMenu
+      anchor={{ top, bottom: top + 28, left, right: left + 28 }}
+      width={208}
+      zIndex={140}
+      className="editor-drag-context-menu w-52 rounded-lg border border-border bg-background py-1 shadow-xl"
       onMouseDown={(e) => e.preventDefault()}
     >
       {canTransform && (
@@ -143,6 +146,6 @@ export function EditorDragContextMenu({
       >
         <Trash2 size={13} /> Delete
       </button>
-    </div>
+    </EditorFloatingMenu>
   );
 }

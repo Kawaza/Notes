@@ -332,6 +332,17 @@ export async function createWorkspaceFolder(
   return mapWorkspaceFolderRow(data);
 }
 
+export async function fetchWorkspaceTaskById(taskId: string): Promise<WorkspaceTask | null> {
+  if (!supabase) return null;
+  const { data, error } = await supabase
+    .from('workspace_tasks')
+    .select('*')
+    .eq('id', taskId)
+    .maybeSingle();
+  if (error) throw error;
+  return data ? mapWorkspaceTaskRow(data) : null;
+}
+
 export async function fetchWorkspaceTasks(folderId: string): Promise<WorkspaceTask[]> {
   if (!supabase) return [];
   const { data, error } = await supabase

@@ -6,6 +6,7 @@ import type { NoteCommentReply } from '../utils/noteCommentThread';
 import { usePrefersCoarsePointer } from '../hooks/useIsMobile';
 import { MemberMentionTextarea } from './MemberMentionTextarea';
 import type { MemberMentionSuggestion } from '../types/memberMention';
+import { placeBesideAnchor } from './editor/editorPanelPosition';
 
 type CommentThreadPanelProps = {
   open: boolean;
@@ -25,16 +26,6 @@ type CommentThreadPanelProps = {
   onDeleteReply: (replyId: string) => void;
   memberMentionSuggestions?: MemberMentionSuggestion[];
 };
-
-function clampPanelPosition(top: number, left: number, width: number, height: number) {
-  const margin = 8;
-  const maxLeft = window.innerWidth - width - margin;
-  const maxTop = window.innerHeight - height - margin;
-  return {
-    top: Math.min(Math.max(margin, top), Math.max(margin, maxTop)),
-    left: Math.min(Math.max(margin, left), Math.max(margin, maxLeft)),
-  };
-}
 
 export function CommentThreadPanel({
   open,
@@ -83,8 +74,31 @@ export function CommentThreadPanel({
     if (!open) return;
     const el = panelRef.current;
     if (!el) return;
-    const rect = el.getBoundingClientRect();
-    setPosition(clampPanelPosition(anchor.top, anchor.left, rect.width, rect.height));
+    const place = () => {
+      const rect = el.getBoundingClientRect();
+      const placed = placeBesideAnchor(
+        {
+          top: anchor.top,
+          bottom: anchor.top + 24,
+          left: anchor.left,
+          right: anchor.left + 16,
+        },
+        rect.width,
+        Math.max(el.scrollHeight, rect.height, 160),
+      );
+      el.style.maxHeight = `${placed.maxHeight}px`;
+      setPosition({ top: placed.top, left: placed.left });
+    };
+    place();
+    const vv = window.visualViewport;
+    vv?.addEventListener('resize', place);
+    vv?.addEventListener('scroll', place);
+    window.addEventListener('resize', place);
+    return () => {
+      vv?.removeEventListener('resize', place);
+      vv?.removeEventListener('scroll', place);
+      window.removeEventListener('resize', place);
+    };
   }, [open, anchor.top, anchor.left, replies.length]);
 
   const sortedReplies = useMemo(

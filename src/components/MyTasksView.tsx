@@ -8,6 +8,7 @@ import type { Note } from '../types';
 import { WORKSPACE_TASK_STATUS_LABELS } from '../types/company';
 import { WORKSPACE_TASK_STATUS_STYLES } from '../constants/workspaceTaskStatusStyles';
 import { useMyTasksList, compareMyTasks } from '../hooks/useMyTasksList';
+import { useWorkspaceFolderRealtime } from '../hooks/useWorkspaceFolderRealtime';
 import { MobileNavButton } from './MobileNavButton';
 import { Editor } from './Editor';
 import { useIsMobile } from '../hooks/useIsMobile';
@@ -222,6 +223,16 @@ export function MyTasksView({ onOpenNav }: { onOpenNav?: () => void } = {}) {
     if (selectedNoteId && tabTasks.some((t) => t.id === selectedNoteId)) return;
     if (tabTasks[0]) selectTask(tabTasks[0]);
   }, [tab, search, tabTasks, isMobile, selectedNoteId]);
+
+  const selectedTask = tabTasks.find((t) => t.id === selectedNoteId);
+  const selectedWorkspaceFolderId = selectedTask?.workspaceTaskMeta?.rawFolderId ?? null;
+  useWorkspaceFolderRealtime(selectedWorkspaceFolderId);
+
+  useEffect(() => {
+    if (!selectedWorkspaceFolderId) return;
+    const id = window.setInterval(() => void loadFolderContent(selectedWorkspaceFolderId), 45_000);
+    return () => window.clearInterval(id);
+  }, [selectedWorkspaceFolderId, loadFolderContent]);
 
   const showEditor = Boolean(selectedNoteId) && tabTasks.some((t) => t.id === selectedNoteId);
   const listHidden = isMobile && showEditor;

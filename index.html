@@ -22,7 +22,37 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
   </head>
   <body>
+    <div id="boot-screen" style="min-height:100vh;display:flex;align-items:center;justify-content:center;font:15px/1.4 Segoe UI,sans-serif;color:#3f3f46;background:#ffffff;padding:24px;text-align:center;">
+      Starting Dino…
+    </div>
     <div id="root"></div>
+    <script>
+      (function () {
+        var boot = document.getElementById('boot-screen');
+        var root = document.getElementById('root');
+        function appReady() {
+          return Boolean(root && root.childElementCount);
+        }
+        function hideBoot() {
+          if (appReady() && boot) boot.style.display = 'none';
+        }
+        function showBoot(message) {
+          if (!boot || appReady()) return;
+          boot.style.display = 'flex';
+          boot.textContent = message;
+        }
+        if (root) new MutationObserver(hideBoot).observe(root, { childList: true });
+        window.addEventListener('error', function (event) {
+          showBoot('Dino could not start. ' + (event.message || 'Quit Dino from the tray icon, then open it again.'));
+        });
+        window.setTimeout(function () {
+          hideBoot();
+          if (!appReady()) {
+            showBoot('Dino could not start. Right-click the Dino tray icon, choose Quit, then open Dino again.');
+          }
+        }, 8000);
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

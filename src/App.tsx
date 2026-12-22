@@ -37,7 +37,11 @@ import { dndLog, dndFail } from './utils/dndDebug';
 import {
   MY_TASKS_ID,
   SORTABLE_FOLDER_PREFIX,
+  SORTABLE_WS_FOLDER_PREFIX,
   folderIdFromSortable,
+  workspaceFolderIdFromSortable,
+  isWorkspaceRootDropId,
+  companyIdFromWorkspaceRootDrop,
   getNewNoteFolderId,
   isFolderArchived,
   ARCHIVE_DROP_ID,
@@ -46,6 +50,7 @@ import {
   isNoteFolderDroppableId,
   parentIdFromDropId,
 } from './types';
+import { useCompanyStore } from './store/companyStore';
 import { useIsMobile } from './hooks/useIsMobile';
 import { useIsCoarsePointer, useIsLandscape } from './hooks/useOrientation';
 import { useAuthStore } from './store/authStore';
@@ -199,7 +204,11 @@ export default function App() {
     lastLoggedOverRef.current = null;
     dndLog('dragStart', {
       activeId,
-      type: activeId.startsWith(SORTABLE_FOLDER_PREFIX) ? 'folder' : 'note',
+      type: activeId.startsWith(SORTABLE_WS_FOLDER_PREFIX)
+        ? 'workspace-folder'
+        : activeId.startsWith(SORTABLE_FOLDER_PREFIX)
+          ? 'folder'
+          : 'note',
     });
   };
 
@@ -256,6 +265,101 @@ export default function App() {
         });
         return;
       }
+
+    if (activeId.startsWith(SORTABLE_WS_FOLDER_PREFIX)) {
+      const activeFolderId = workspaceFolderIdFromSortable(activeId);
+      const companyState = useCompanyStore.getState();
+      let companyId: string | null = null;
+      let folders: typeof companyState.foldersByCompany[string] = [];
+      for (const [cid, list] of Object.entries(companyState.foldersByCompany)) {
+        const hit = list.find((f) => f.id === activeFolderId);
+        if (hit) {
+          companyId = cid;
+          folders = list.filter((f) => !f.archived);
+          break;
+        }
+      }
+      const activeFolder = folders.find((f) => f.id === activeFolderId);
+      if (!companyId || !activeFolder || activeFolder.isParent) {
+        dndFail('workspace folder drag: active folder not found', { activeFolderId, companyId });
+        return;
+      }
+
+      if (overId === ARCHIVE_DROP_ID) {
+        dndLog('workspace folder drag → archive', { activeFolderId });
+        void companyState.archiveWorkspaceFolder(activeFolderId);
+        return;
+      }
+
+      if (isWorkspaceRootDropId(overId) && companyIdFromWorkspaceRootDrop(overId) === companyId) {
+        if (activeFolder.parentId) {
+          dndLog('workspace folder drag → workspace root', { activeFolderId, companyId });
+          companyState.moveWorkspaceFolder(activeFolderId, { parentId: null });
+        }
+        return;
+      }
+
+      if (!overId.startsWith(SORTABLE_WS_FOLDER_PREFIX)) {
+        dndFail('workspace folder drag: unexpected drop target', { overId, activeFolderId });
+        return;
+      }
+
+      const overFolderId = workspaceFolderIdFromSortable(overId);
+      const overFolder = folders.find((f) => f.id === overFolderId);
+      if (!overFolder || overFolder.isParent) {
+        dndLog('workspace folder drag → abort', { reason: 'invalid over folder', overFolderId });
+        return;
+      }
+
+      const isVisualRoot = (folder: (typeof folders)[number]) => {
+        if (!folder.parentId) return true;
+        return Boolean(folders.find((f) => f.id === folder.parentId)?.isParent);
+      };
+      const activeParent = activeFolder.parentId ?? null;
+      const overParent = overFolder.parentId ?? null;
+      if (isVisualRoot(activeFolder) && isVisualRoot(overFolder)) {
+        const roots = folders
+          .filter((f) => !f.isParent && isVisualRoot(f))
+          .sort((a, b) => a.order - b.order);
+        const folderIds = roots.map((f) => f.id);
+        const oldIndex = folderIds.indexOf(activeFolderId);
+        const newIndex = folderIds.indexOf(overFolderId);
+        if (oldIndex === -1 || newIndex === -1 || oldIndex === newIndex) return;
+        const newOrder = [...folderIds];
+        newOrder.splice(oldIndex, 1);
+        newOrder.splice(newIndex, 0, activeFolderId);
+        dndLog('workspace folder drag → reorder roots', { companyId, newOrder });
+        companyState.reorderWorkspaceFolders(companyId, newOrder);
+        return;
+      }
+      if (activeParent !== overParent) {
+        dndLog('workspace folder drag → move', {
+          activeFolderId,
+          overFolderId,
+          fromParentId: activeParent,
+          toParentId: overParent,
+        });
+        companyState.moveWorkspaceFolder(activeFolderId, {
+          parentId: overParent,
+          insertBeforeId: overFolderId,
+        });
+        return;
+      }
+
+      const siblings = folders
+        .filter((f) => !f.isParent && (f.parentId ?? null) === activeParent)
+        .sort((a, b) => a.order - b.order);
+      const folderIds = siblings.map((f) => f.id);
+      const oldIndex = folderIds.indexOf(activeFolderId);
+      const newIndex = folderIds.indexOf(overFolderId);
+      if (oldIndex === -1 || newIndex === -1 || oldIndex === newIndex) return;
+      const newOrder = [...folderIds];
+      newOrder.splice(oldIndex, 1);
+      newOrder.splice(newIndex, 0, activeFolderId);
+      dndLog('workspace folder drag → reorder', { companyId, newOrder });
+      companyState.reorderWorkspaceFolders(companyId, newOrder);
+      return;
+    }
 
     if (activeId.startsWith(SORTABLE_FOLDER_PREFIX)) {
       const folders = [...useStore.getState().folders].filter((f) => !isFolderArchived(f));

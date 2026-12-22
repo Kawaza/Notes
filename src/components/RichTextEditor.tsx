@@ -57,6 +57,7 @@ import {
 import { EditorFormattingBubble } from './editor/EditorFormattingBubble';
 import { EditorTableChrome } from './editor/EditorTableChrome';
 import { EditorDragContextMenu } from './editor/EditorDragContextMenu';
+import { EditorFloatingMenu } from './editor/EditorFloatingMenu';
 import { findActiveMemberMention, filterMemberMentionOptions } from '../utils/memberMentionText';
 import { MemberMentionMenu } from './MemberMentionMenu';
 const EDITOR_GUTTER_LEFT_PX = -10;
@@ -209,7 +210,8 @@ export function RichTextEditor({
   const [insertMenu, setInsertMenu] = useState<{
     slashFrom: number | null;
     filter: string;
-    top: number;
+    caretTop: number;
+    caretBottom: number;
     left: number;
   } | null>(null);
   const insertMenuPinnedRef = useRef(false);
@@ -220,13 +222,15 @@ export function RichTextEditor({
   const [taskMention, setTaskMention] = useState<{
     query: string;
     from: number;
-    top: number;
+    caretTop: number;
+    caretBottom: number;
     left: number;
   } | null>(null);
   const [memberMention, setMemberMention] = useState<{
     query: string;
     from: number;
-    top: number;
+    caretTop: number;
+    caretBottom: number;
     left: number;
   } | null>(null);
   const [memberMentionIndex, setMemberMentionIndex] = useState(0);
@@ -287,7 +291,8 @@ export function RichTextEditor({
       setInsertMenu({
         slashFrom: slash.slashFrom,
         filter: slash.filter,
-        top: slash.top,
+        caretTop: slash.caretTop,
+        caretBottom: slash.caretBottom,
         left: slash.left,
       });
       return;
@@ -299,7 +304,7 @@ export function RichTextEditor({
 
   const refreshMemberMentionMenu = useCallback((ed: Editor) => {
     const { from } = ed.state.selection;
-    const start = Math.max(0, from - 64);
+    const start = Math.max(0, from - 80);
     const textBefore = ed.state.doc.textBetween(start, from, '\n', '\0');
     const active = findActiveMemberMention(textBefore, textBefore.length);
     if (!active) {
@@ -310,7 +315,8 @@ export function RichTextEditor({
     setMemberMention({
       query: active.query,
       from: from - (textBefore.length - active.replaceFrom),
-      top: coords.bottom + 6,
+      caretTop: coords.top,
+      caretBottom: coords.bottom,
       left: coords.left,
     });
     setMemberMentionIndex(0);
@@ -336,7 +342,8 @@ export function RichTextEditor({
     setTaskMention({
       query: query.toLowerCase(),
       from: from - query.length - 5,
-      top: coords.bottom + 6,
+      caretTop: coords.top,
+      caretBottom: coords.bottom,
       left: coords.left,
     });
   }, []);
@@ -623,9 +630,8 @@ export function RichTextEditor({
 
   useEffect(() => {
     if (!memberMentionCompanyId) return;
-    if (!commentDialogOpen && !commentThread) return;
     void useCompanyStore.getState().loadCompanyMembers(memberMentionCompanyId);
-  }, [memberMentionCompanyId, commentDialogOpen, commentThread]);
+  }, [memberMentionCompanyId]);
 
   useEffect(() => {
     if (editor) onEditorReady?.(editor);
@@ -743,7 +749,8 @@ export function RichTextEditor({
     setInsertMenu({
       slashFrom: null,
       filter: '',
-      top: anchor.top,
+      caretTop: anchor.caretTop,
+      caretBottom: anchor.caretBottom,
       left: anchor.left,
     });
   }, [editor]);
@@ -757,7 +764,7 @@ export function RichTextEditor({
     if (!insertMenu) return;
     const onPointerDown = (e: PointerEvent) => {
       const target = e.target;
-      if (target instanceof Element && target.closest('[data-editor-insert-menu]')) return;
+      if (target instanceof Element && target.closest('[data-editor-insert-menu], .editor-insert-menu')) return;
       closeInsertMenu();
     };
     document.addEventListener('pointerdown', onPointerDown);
@@ -1149,7 +1156,8 @@ export function RichTextEditor({
           {insertMenu && (
             <EditorInsertMenuPanel
               filter={insertMenu.filter}
-              top={insertMenu.top}
+              caretTop={insertMenu.caretTop}
+              caretBottom={insertMenu.caretBottom}
               left={insertMenu.left}
               onInsertImage={onFileClick}
               onClose={closeInsertMenu}
@@ -1182,9 +1190,18 @@ export function RichTextEditor({
           )}
 
           {memberMention && (
+            <EditorFloatingMenu
+              anchor={{
+                top: memberMention.caretTop,
+                bottom: memberMention.caretBottom,
+                left: memberMention.left,
+                right: memberMention.left,
+              }}
+              width={280}
+              zIndex={300}
+            >
             <MemberMentionMenu
-              top={memberMention.top}
-              left={memberMention.left}
+              placement="inline"
               options={memberMentionOptions}
               activeIndex={memberMentionIndex}
               onPick={(member) => {
@@ -1202,12 +1219,20 @@ export function RichTextEditor({
                 setMemberMention(null);
               }}
             />
+            </EditorFloatingMenu>
           )}
 
           {taskMention && (
-            <div
-              className="fixed z-50 min-w-[200px] max-w-sm py-1 rounded-lg border border-border bg-background shadow-lg"
-              style={{ top: taskMention.top, left: taskMention.left }}
+            <EditorFloatingMenu
+              anchor={{
+                top: taskMention.caretTop,
+                bottom: taskMention.caretBottom,
+                left: taskMention.left,
+                right: taskMention.left,
+              }}
+              width={280}
+              zIndex={50}
+              className="min-w-[200px] max-w-sm py-1 rounded-lg border border-border bg-background shadow-lg"
             >
               {taskMentionOptions.length === 0 ? (
                 <p className="px-3 py-2 text-xs text-muted-foreground">
@@ -1230,7 +1255,7 @@ export function RichTextEditor({
                   </button>
                 ))
               )}
-            </div>
+            </EditorFloatingMenu>
           )}
 
           <EditorContent editor={editor} />

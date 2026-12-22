@@ -11,6 +11,7 @@ import {
   tableContext,
   type TableContext,
 } from './tableOps';
+import { EditorFloatingMenu } from './EditorFloatingMenu';
 
 type MenuKind = 'row' | 'column';
 type SubMenu = 'color' | 'align' | null;
@@ -110,7 +111,12 @@ export function EditorTableChrome({ editor }: { editor: Editor }) {
   const [hot, setHot] = useState(false);
   const [menu, setMenu] = useState<MenuKind | null>(null);
   const [sub, setSub] = useState<SubMenu>(null);
-  const [menuPos, setMenuPos] = useState({ top: 0, left: 0 });
+  const [menuAnchor, setMenuAnchor] = useState<{
+    top: number;
+    bottom: number;
+    left: number;
+    right: number;
+  } | null>(null);
   const [dropLine, setDropLine] = useState<{ top: number; left: number; width: number; height: number } | null>(
     null,
   );
@@ -155,10 +161,15 @@ export function EditorTableChrome({ editor }: { editor: Editor }) {
     return () => document.removeEventListener('pointerdown', close);
   }, [menu]);
 
-  const openMenu = (kind: MenuKind, top: number, left: number) => {
+  const openMenu = (kind: MenuKind, box: Box) => {
     setMenu(kind);
     setSub(null);
-    setMenuPos({ top, left });
+    setMenuAnchor({
+      top: box.top,
+      bottom: box.top + box.height,
+      left: box.left,
+      right: box.left + box.width,
+    });
   };
 
   const scope = menu === 'column' ? 'column' : menu === 'row' ? 'row' : 'cell';
@@ -233,9 +244,9 @@ export function EditorTableChrome({ editor }: { editor: Editor }) {
           else moveTableColumn(editor, tablePos, origin, target);
         }
       } else if (kind === 'row') {
-        openMenu('row', ui.row.top, ui.row.left + 8);
+        openMenu('row', ui.row);
       } else {
-        openMenu('column', ui.column.top + 8, ui.column.left);
+        openMenu('column', ui.column);
       }
     };
 
@@ -321,10 +332,12 @@ export function EditorTableChrome({ editor }: { editor: Editor }) {
         <Plus size={14} />
       </button>
 
-      {menu && (
-        <div
-          className="dino-table-menu fixed z-[140] w-52 rounded-lg border border-border bg-background py-1 shadow-xl"
-          style={{ top: menuPos.top, left: menuPos.left }}
+      {menu && menuAnchor && (
+        <EditorFloatingMenu
+          anchor={menuAnchor}
+          width={208}
+          zIndex={140}
+          className="dino-table-menu w-52 rounded-lg border border-border bg-background py-1 shadow-xl"
           onMouseDown={(e) => e.preventDefault()}
         >
           {items.map((item) => (
@@ -381,7 +394,7 @@ export function EditorTableChrome({ editor }: { editor: Editor }) {
               ))}
             </div>
           )}
-        </div>
+        </EditorFloatingMenu>
       )}
     </>,
     document.body,

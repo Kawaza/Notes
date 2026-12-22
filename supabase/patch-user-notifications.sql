@@ -38,6 +38,8 @@ create policy "Members send notifications"
     and public.is_company_member(company_id)
   );
 
+alter table public.user_notifications replica identity full;
+
 do $$
 begin
   alter publication supabase_realtime add table public.user_notifications;

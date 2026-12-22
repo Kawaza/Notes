@@ -3,6 +3,7 @@ import { useCompanyStore } from '../store/companyStore';
 import { useNotificationStore } from '../store/notificationStore';
 import type { WorkspaceNote, WorkspaceTask } from '../types/company';
 import type { MemberMentionSuggestion } from '../types/memberMention';
+import { membersWithCurrentUser } from './companyMembers';
 import { memberDisplayName } from './memberDisplayName';
 import { parseNoteCommentReplies } from './noteCommentThread';
 import { sendMentionNotifications } from '../sync/userNotifications';
@@ -19,16 +20,67 @@ type ParsedContent = {
   comments: ParsedComment[];
 };
 
-function parseWorkspaceContentHtml(html: string): ParsedContent {
+function uniqueIds(ids: string[]): string[] {
+  return [...new Set(ids.filter(Boolean))];
+}
+
+function mentionMembersForCompany(companyId: string): MemberMentionSuggestion[] {
+  const company = useCompanyStore.getState();
+  const currentUserId = useAuthStore.getState().user?.id ?? null;
+  const currentProfile = useAuthStore.getState().profile;
+  const members = membersWithCurrentUser(
+    company.membersByCompany[companyId] ?? [],
+    companyId,
+    currentUserId,
+    currentProfile,
+  );
+  return members.map((m) => {
+    const label = memberDisplayName(
+      m.userId,
+      company.profilesByUserId,
+      members,
+      currentUserId,
+      currentProfile,
+    ).replace(/ \(you\)$/i, '');
+    return { userId: m.userId, label: label || `Member ${m.userId.slice(0, 8)}` };
+  });
+}
+
+function htmlToPlainText(html: string): string {
+  if (!html.trim() || typeof DOMParser === 'undefined') return html;
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  return doc.body?.textContent ?? '';
+}
+
+function mentionIdsFromElement(
+  el: Element,
+  members: MemberMentionSuggestion[],
+): string[] {
+  const ids: string[] = [];
+  const id = el.getAttribute('data-workspace-member-id')?.trim();
+  if (id) ids.push(id);
+  const label =
+    el.getAttribute('data-workspace-member-label')?.trim() ||
+    (el.textContent?.trim().startsWith('@') ? el.textContent.trim().slice(1) : '');
+  if (label) ids.push(...resolveMentionedUserIdsFromText(`@${label}`, members));
+  return ids;
+}
+
+function parseWorkspaceContentHtml(
+  html: string,
+  members: MemberMentionSuggestion[] = [],
+): ParsedContent {
   if (!html.trim() || typeof DOMParser === 'undefined') {
     return { memberMentionUserIds: [], comments: [] };
   }
   const doc = new DOMParser().parseFromString(html, 'text/html');
   const memberMentionUserIds: string[] = [];
-  for (const el of doc.querySelectorAll('[data-workspace-member-id]')) {
-    const id = el.getAttribute('data-workspace-member-id')?.trim();
-    if (id) memberMentionUserIds.push(id);
+  for (const el of doc.querySelectorAll(
+    '[data-workspace-member-id], [data-workspace-member-label], .workspace-member-mention',
+  )) {
+    memberMentionUserIds.push(...mentionIdsFromElement(el, members));
   }
+  memberMentionUserIds.push(...resolveMentionedUserIdsFromText(htmlToPlainText(html), members));
 
   const comments: ParsedComment[] = [];
   for (const el of doc.querySelectorAll('[data-note-comment], .note-comment')) {
@@ -36,9 +88,10 @@ function parseWorkspaceContentHtml(html: string): ParsedContent {
     if (!text) continue;
     const authorUserId = el.getAttribute('data-comment-author-user-id')?.trim() || null;
     const rawMentioned = el.getAttribute('data-mentioned-user-ids')?.trim() ?? '';
-    const mentionedUserIds = rawMentioned
-      ? rawMentioned.split(',').map((s) => s.trim()).filter(Boolean)
-      : [];
+    const mentionedUserIds = uniqueIds([
+      ...(rawMentioned ? rawMentioned.split(',').map((s) => s.trim()).filter(Boolean) : []),
+      ...resolveMentionedUserIdsFromText(text, members),
+    ]);
     const threadId =
       el.getAttribute('data-comment-thread-id')?.trim() ||
       `${authorUserId ?? 'anon'}|${text.slice(0, 48)}`;
@@ -50,9 +103,12 @@ function parseWorkspaceContentHtml(html: string): ParsedContent {
     });
     const rawReplies = el.getAttribute('data-comment-replies');
     for (const reply of parseNoteCommentReplies(rawReplies)) {
-      const replyMentions = reply.mentionedUserIds
-        ? reply.mentionedUserIds.split(',').map((s) => s.trim()).filter(Boolean)
-        : [];
+      const replyMentions = uniqueIds([
+        ...(reply.mentionedUserIds
+          ? reply.mentionedUserIds.split(',').map((s) => s.trim()).filter(Boolean)
+          : []),
+        ...resolveMentionedUserIdsFromText(reply.text, members),
+      ]);
       comments.push({
         key: `${threadId}|${reply.id}`,
         authorUserId: reply.authorUserId,
@@ -62,7 +118,7 @@ function parseWorkspaceContentHtml(html: string): ParsedContent {
     }
   }
 
-  return { memberMentionUserIds, comments };
+  return { memberMentionUserIds: uniqueIds(memberMentionUserIds), comments };
 }
 
 export function resolveMentionedUserIdsFromText(
@@ -74,7 +130,7 @@ export function resolveMentionedUserIdsFromText(
   const sorted = [...members].sort((a, b) => b.label.length - a.label.length);
   for (const m of sorted) {
     const needle = `@${m.label}`.toLowerCase();
-    if (lower.includes(needle)) found.add(m.userId);
+    if (needle.length > 1 && lower.includes(needle)) found.add(m.userId);
   }
   return [...found];
 }
@@ -134,9 +190,11 @@ function pushNewCommentMentionNotifications(
 export function workspaceContentMentionsChanged(
   prevHtml: string,
   nextHtml: string,
+  companyId?: string,
 ): boolean {
-  const prev = parseWorkspaceContentHtml(prevHtml);
-  const next = parseWorkspaceContentHtml(nextHtml);
+  const members = companyId ? mentionMembersForCompany(companyId) : [];
+  const prev = parseWorkspaceContentHtml(prevHtml, members);
+  const next = parseWorkspaceContentHtml(nextHtml, members);
   if (prevHtml === nextHtml) return false;
   if (prev.memberMentionUserIds.join('|') !== next.memberMentionUserIds.join('|')) return true;
   const prevKeys = new Map(prev.comments.map((c) => [c.key, c.mentionedUserIds.join('|')]));
@@ -159,7 +217,6 @@ function fromLabelForUser(fromUserId: string | null, companyId: string): string 
   return memberDisplayName(fromUserId, profiles, members, userId, profile);
 }
 
-
 export function maybeNotifyWorkspaceNoteContent(
   existing: WorkspaceNote | undefined,
   note: WorkspaceNote,
@@ -172,8 +229,9 @@ export function maybeNotifyWorkspaceNoteContent(
   const nextHtml = note.content ?? '';
   if (prevHtml === nextHtml) return;
 
-  const prev = parseWorkspaceContentHtml(prevHtml);
-  const next = parseWorkspaceContentHtml(nextHtml);
+  const members = mentionMembersForCompany(note.companyId);
+  const prev = parseWorkspaceContentHtml(prevHtml, members);
+  const next = parseWorkspaceContentHtml(nextHtml, members);
 
   const prevMentions = new Set(prev.memberMentionUserIds);
   const newMentions = next.memberMentionUserIds.filter((id) => !prevMentions.has(id));
@@ -231,8 +289,9 @@ export function maybeNotifyWorkspaceTaskContent(
   const nextHtml = task.content ?? '';
   if (prevHtml === nextHtml) return;
 
-  const prev = parseWorkspaceContentHtml(prevHtml);
-  const next = parseWorkspaceContentHtml(nextHtml);
+  const members = mentionMembersForCompany(task.companyId);
+  const prev = parseWorkspaceContentHtml(prevHtml, members);
+  const next = parseWorkspaceContentHtml(nextHtml, members);
 
   const prevMentions = new Set(prev.memberMentionUserIds);
   const newMentions = next.memberMentionUserIds.filter((id) => !prevMentions.has(id));

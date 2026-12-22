@@ -60,19 +60,24 @@ function applyRow(row: NotificationRow, silent: boolean) {
 /** Tell mentioned teammates, even if they do not have the note open. */
 export function sendMentionNotifications(notices: MentionNotice[]) {
   if (!supabase || notices.length === 0) return;
-  void supabase.from('user_notifications').insert(
-    notices.map((notice) => ({
-      recipient_id: notice.recipientId,
-      company_id: notice.companyId,
-      kind: 'mention',
-      content_kind: notice.contentKind,
-      item_id: notice.itemId,
-      folder_id: notice.folderId,
-      post_title: notice.postTitle,
-      from_user_id: notice.fromUserId,
-      in_comment: Boolean(notice.inComment),
-    })),
-  );
+  void supabase
+    .from('user_notifications')
+    .insert(
+      notices.map((notice) => ({
+        recipient_id: notice.recipientId,
+        company_id: notice.companyId,
+        kind: 'mention',
+        content_kind: notice.contentKind,
+        item_id: notice.itemId,
+        folder_id: notice.folderId,
+        post_title: notice.postTitle,
+        from_user_id: notice.fromUserId,
+        in_comment: Boolean(notice.inComment),
+      })),
+    )
+    .then(({ error }) => {
+      if (error) console.error('Could not send mention notification', error);
+    });
 }
 
 export function subscribeUserNotifications(userId: string): () => void {
@@ -86,7 +91,11 @@ export function subscribeUserNotifications(userId: string): () => void {
     .eq('recipient_id', userId)
     .order('created_at', { ascending: false })
     .limit(40)
-    .then(({ data }) => {
+    .then(({ data, error }) => {
+      if (error) {
+        console.error('Could not load mention notifications', error);
+        return;
+      }
       const rows = (data ?? []) as NotificationRow[];
       for (const row of rows) {
         const age = Date.now() - new Date(row.created_at).getTime();

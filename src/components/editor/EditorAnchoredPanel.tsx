@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { clampPanelToEditor } from './editorPanelPosition';
+import { placeBesideAnchor } from './editorPanelPosition';
 
 export function EditorAnchoredPanel({
   open,
@@ -29,20 +29,36 @@ export function EditorAnchoredPanel({
 
     const place = () => {
       const anchorRect = anchor.getBoundingClientRect();
-      const h = panel.offsetHeight || 200;
+      const h = Math.max(panel.scrollHeight, panel.offsetHeight, 160);
       const w = panel.offsetWidth || width;
-      const { top, left } = clampPanelToEditor(anchorRect, w, h, preferAbove);
-      panel.style.top = `${top}px`;
-      panel.style.left = `${left}px`;
+      const placed = placeBesideAnchor(
+        {
+          top: anchorRect.top,
+          bottom: anchorRect.bottom,
+          left: anchorRect.left,
+          right: anchorRect.right,
+        },
+        w,
+        h,
+      );
+      panel.style.top = `${placed.top}px`;
+      panel.style.left = `${placed.left}px`;
+      panel.style.maxHeight = `${placed.maxHeight}px`;
+      panel.style.maxWidth = `${placed.maxWidth}px`;
     };
 
     place();
     const ro = new ResizeObserver(place);
     ro.observe(panel);
+    const vv = window.visualViewport;
+    vv?.addEventListener('resize', place);
+    vv?.addEventListener('scroll', place);
     window.addEventListener('scroll', place, true);
     window.addEventListener('resize', place);
     return () => {
       ro.disconnect();
+      vv?.removeEventListener('resize', place);
+      vv?.removeEventListener('scroll', place);
       window.removeEventListener('scroll', place, true);
       window.removeEventListener('resize', place);
     };
@@ -66,7 +82,7 @@ export function EditorAnchoredPanel({
   return createPortal(
     <div
       ref={panelRef}
-      className={`editor-anchored-panel fixed z-[140] rounded-lg border border-border bg-background shadow-xl py-1 max-h-[min(320px,50vh)] overflow-y-auto overscroll-contain ${className}`.trim()}
+      className={`editor-anchored-panel fixed z-[140] rounded-lg border border-border bg-background shadow-xl py-1 overflow-y-auto overscroll-contain ${className}`.trim()}
       style={{ width }}
       onMouseDown={(e) => e.preventDefault()}
     >

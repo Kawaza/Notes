@@ -9,6 +9,7 @@ import {
 import { createPortal } from 'react-dom';
 import type { MemberMentionSuggestion } from '../types/memberMention';
 import { MemberMentionMenu } from './MemberMentionMenu';
+import { EditorFloatingMenu } from './editor/EditorFloatingMenu';
 import {
   filterMemberMentionOptions,
   findActiveMemberMention,
@@ -44,7 +45,12 @@ export function MemberMentionTextarea({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [caret, setCaret] = useState(0);
   const [active, setActive] = useState<ActiveMemberMention | null>(null);
-  const [menuPos, setMenuPos] = useState<{ top: number; left: number } | null>(null);
+  const [menuPos, setMenuPos] = useState<{
+    top: number;
+    bottom: number;
+    left: number;
+    right: number;
+  } | null>(null);
 
   const updateMentionMenu = useCallback(
     (text: string, pos: number, el: HTMLTextAreaElement | null) => {
@@ -61,20 +67,30 @@ export function MemberMentionTextarea({
       }
       setActive(mention);
       if (inlineMenu) {
-        setMenuPos({ top: 0, left: 0 });
+        setMenuPos({ top: 0, bottom: 0, left: 0, right: 0 });
         return;
       }
       const field = el.getBoundingClientRect();
       try {
         const coords = getTextareaCaretClientRect(el, pos);
         if (Number.isFinite(coords.top) && Number.isFinite(coords.left)) {
-          setMenuPos({ top: coords.top + coords.height + 6, left: coords.left });
+          setMenuPos({
+            top: coords.top,
+            bottom: coords.top + coords.height,
+            left: coords.left,
+            right: coords.left + 8,
+          });
           return;
         }
       } catch {
         /* fall through */
       }
-      setMenuPos({ top: field.bottom + 6, left: field.left });
+      setMenuPos({
+        top: field.top,
+        bottom: field.bottom,
+        left: field.left,
+        right: field.right,
+      });
     },
     [inlineMenu],
   );
@@ -111,16 +127,25 @@ export function MemberMentionTextarea({
     });
   };
 
-  const menu = active && menuPos && (
-    <MemberMentionMenu
-      top={menuPos.top}
-      left={menuPos.left}
-      placement={inlineMenu ? 'inline' : 'fixed'}
-      options={options}
-      onPick={pickMember}
-      loading={membersLoading && members.length === 0}
-    />
-  );
+  const menu =
+    active && menuPos &&
+    (inlineMenu ? (
+      <MemberMentionMenu
+        placement="inline"
+        options={options}
+        onPick={pickMember}
+        loading={membersLoading && members.length === 0}
+      />
+    ) : (
+      <EditorFloatingMenu anchor={menuPos} width={280} zIndex={300}>
+        <MemberMentionMenu
+          placement="inline"
+          options={options}
+          onPick={pickMember}
+          loading={membersLoading && members.length === 0}
+        />
+      </EditorFloatingMenu>
+    ));
 
   return (
     <div className={inlineMenu ? 'relative' : undefined}>

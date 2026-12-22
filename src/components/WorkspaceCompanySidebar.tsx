@@ -4,16 +4,21 @@ import {
   ChevronDown,
   ChevronRight,
   FolderOpen,
+  GripVertical,
   MoreVertical,
   Plus,
   Archive,
   Pencil,
   Trash2,
 } from 'lucide-react';
+import { useDroppable } from '@dnd-kit/core';
+import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
 import { useCompanyStore } from '../store/companyStore';
 import { useStore } from '../store/useStore';
 import type { Company, WorkspaceFolder } from '../types/company';
 import { workspaceFolderSelectionId } from '../types/company';
+import { sortableWorkspaceFolderId, workspaceRootDropId } from '../types';
 import {
   workspaceFolderCount,
   workspaceFolderDepth,
@@ -78,10 +83,27 @@ function WorkspaceFolderRow({
   const selectionId = workspaceFolderSelectionId(folder.id);
   const isSelected = selectedFolderId === selectionId;
 
-  const childFolders = allFolders.filter((f) => {
-    if (f.parentId !== folder.id) return false;
-    return !f.isParent;
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({
+    id: sortableWorkspaceFolderId(folder.id),
+    disabled: editing || folder.isParent,
   });
+
+  const style = {
+    transform: isDragging ? undefined : CSS.Transform.toString(transform),
+    transition: isDragging ? undefined : transition,
+    opacity: isDragging ? 0.35 : 1,
+  };
+
+  const childFolders = allFolders
+    .filter((f) => f.parentId === folder.id && !f.isParent && !f.archived)
+    .sort((a, b) => a.order - b.order);
 
   const menuItems: {
     label: string;
@@ -112,17 +134,30 @@ function WorkspaceFolderRow({
   return (
     <>
       <div
+        ref={setNodeRef}
+        style={{ ...style, paddingLeft: `${4 + depth * 14}px` }}
         className={`group flex items-center gap-1 rounded-lg py-1.5 pr-2 text-sm cursor-pointer ${
           isSelected ? 'bg-accent text-accent-foreground' : 'hover:bg-muted text-foreground/80'
         }`}
-        style={{ paddingLeft: `${10 + depth * 14}px` }}
         onClick={() => !editing && selectFolder(selectionId)}
         onContextMenu={(e) => {
           e.preventDefault();
           setContextMenu({ x: e.clientX, y: e.clientY });
         }}
       >
-        <FolderOpen size={14} className="shrink-0 opacity-60 ml-[22px]" />
+        {!folder.isParent && (
+          <button
+            type="button"
+            {...attributes}
+            {...listeners}
+            className="opacity-0 group-hover:opacity-40 hover:!opacity-70 max-md:opacity-40 cursor-grab active:cursor-grabbing shrink-0 p-0.5"
+            onClick={(e) => e.stopPropagation()}
+            aria-label={`Reorder ${folder.name}`}
+          >
+            <GripVertical size={12} />
+          </button>
+        )}
+        <FolderOpen size={14} className="shrink-0 opacity-60" />
         {editing ? (
           <input
             autoFocus
@@ -168,15 +203,22 @@ function WorkspaceFolderRow({
           </button>
         )}
       </div>
-      {childFolders.map((child) => (
-        <WorkspaceFolderRow
-          key={child.id}
-          folder={child}
-          depth={depth + 1}
-          allFolders={allFolders}
-          companyId={companyId}
-        />
-      ))}
+      {childFolders.length > 0 && (
+        <SortableContext
+          items={childFolders.map((child) => sortableWorkspaceFolderId(child.id))}
+          strategy={verticalListSortingStrategy}
+        >
+          {childFolders.map((child) => (
+            <WorkspaceFolderRow
+              key={child.id}
+              folder={child}
+              depth={depth + 1}
+              allFolders={allFolders}
+              companyId={companyId}
+            />
+          ))}
+        </SortableContext>
+      )}
       {contextMenu && (
         <ContextMenu x={contextMenu.x} y={contextMenu.y} items={menuItems} onClose={() => setContextMenu(null)} />
       )}
@@ -219,6 +261,7 @@ function WorkspaceSection({
   const createSharedFolder = useCompanyStore((s) => s.createSharedFolder);
 
   const folderCount = workspaceFolderCount(folders);
+  const { isOver, setNodeRef: setRootDropRef } = useDroppable({ id: workspaceRootDropId(company.id) });
 
   const rows = useMemo(() => {
     const all = folders.filter((f) => !f.archived);
@@ -258,7 +301,12 @@ function WorkspaceSection({
 
   return (
   <>
-    <div className="w-full mt-5 pt-1 pb-1.5 px-2 flex items-center gap-1.5">
+    <div
+      ref={setRootDropRef}
+      className={`w-full mt-5 pt-1 pb-1.5 px-2 flex items-center gap-1.5 rounded-lg ${
+        isOver ? 'ring-2 ring-primary/30 bg-primary/5' : ''
+      }`}
+    >
       <button
         type="button"
         onClick={toggleOpen}
@@ -285,16 +333,22 @@ function WorkspaceSection({
         <Plus size={14} />
       </button>
     </div>
-    {open &&
-      rows.map(({ folder, depth }) => (
-        <WorkspaceFolderRow
-          key={folder.id}
-          folder={folder}
-          depth={depth}
-          allFolders={folders}
-          companyId={company.id}
-        />
-      ))}
+    {open && (
+      <SortableContext
+        items={rows.map(({ folder }) => sortableWorkspaceFolderId(folder.id))}
+        strategy={verticalListSortingStrategy}
+      >
+        {rows.map(({ folder, depth }) => (
+          <WorkspaceFolderRow
+            key={folder.id}
+            folder={folder}
+            depth={depth}
+            allFolders={folders}
+            companyId={company.id}
+          />
+        ))}
+      </SortableContext>
+    )}
     {open && rows.length === 0 && (
       <p className="px-5 py-1 text-xs text-muted-foreground">No shared folders yet — use + to add one</p>
     )}

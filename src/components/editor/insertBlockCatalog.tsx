@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo } from 'react';
+import { EditorFloatingMenu } from './EditorFloatingMenu';
 import type { Editor } from '@tiptap/core';
 import {
   Type,
@@ -136,26 +137,13 @@ export function buildInsertBlockItems(onInsertImage: () => void): InsertBlockIte
   ];
 }
 
-const INSERT_MENU_WIDTH_PX = 340;
-const INSERT_MENU_MAX_HEIGHT_PX = 420;
-
-function visibleViewport() {
-  const vv = window.visualViewport;
-  const top = vv?.offsetTop ?? 0;
-  const height = vv?.height ?? window.innerHeight;
-  const left = vv?.offsetLeft ?? 0;
-  const width = vv?.width ?? window.innerWidth;
-  return { top, left, width, height, bottom: top + height };
-}
-
 export function insertMenuAnchor(editor: Editor, atPos: number) {
   const coords = editor.view.coordsAtPos(atPos);
-  const view = visibleViewport();
-  const pad = 8;
-  const menuWidth = Math.min(INSERT_MENU_WIDTH_PX, view.width - pad * 2);
-  const left = Math.max(view.left + pad, Math.min(coords.left, view.left + view.width - menuWidth - pad));
-  // Always open under the caret. Flipping above the line puts the menu off the top on a phone.
-  return { top: coords.bottom + 6, left };
+  return {
+    caretTop: coords.top,
+    caretBottom: coords.bottom,
+    left: coords.left,
+  };
 }
 
 export function getSlashInsertMenu(editor: Editor) {
@@ -170,21 +158,24 @@ export function getSlashInsertMenu(editor: Editor) {
   return {
     slashFrom,
     filter,
-    top: anchor.top,
+    caretTop: anchor.caretTop,
+    caretBottom: anchor.caretBottom,
     left: anchor.left,
   };
 }
 
 export function EditorInsertMenuPanel({
   filter,
-  top,
+  caretTop,
+  caretBottom,
   left,
   onPick,
   onClose,
   onInsertImage,
 }: {
   filter: string;
-  top: number;
+  caretTop: number;
+  caretBottom: number;
   left: number;
   onPick: (item: InsertBlockItem) => void;
   onClose: () => void;
@@ -209,42 +200,14 @@ export function EditorInsertMenuPanel({
     return () => document.removeEventListener('keydown', onKey);
   }, [onClose]);
 
-  const panelRef = useRef<HTMLDivElement>(null);
-
-  useLayoutEffect(() => {
-    const el = panelRef.current;
-    if (!el) return;
-    const place = () => {
-      const view = visibleViewport();
-      const pad = 8;
-      const max = Math.min(INSERT_MENU_MAX_HEIGHT_PX, Math.round(view.height * 0.55));
-      let nextTop = top;
-      let height = Math.min(max, view.bottom - pad - nextTop);
-      if (height < 160) {
-        height = Math.min(max, Math.round(view.height * 0.5));
-        nextTop = Math.max(view.top + pad, view.bottom - pad - height);
-      }
-      el.style.left = `${left}px`;
-      el.style.top = `${nextTop}px`;
-      el.style.maxHeight = `${Math.max(160, height)}px`;
-    };
-    place();
-    const vv = window.visualViewport;
-    vv?.addEventListener('resize', place);
-    vv?.addEventListener('scroll', place);
-    return () => {
-      vv?.removeEventListener('resize', place);
-      vv?.removeEventListener('scroll', place);
-    };
-  }, [top, left, filtered.length]);
-
   return (
-    <div
-      ref={panelRef}
-      data-editor-insert-menu
-      className="fixed z-[60] w-[min(340px,calc(100vw-24px))] overflow-y-auto overscroll-contain rounded-xl border border-border bg-background shadow-xl py-1"
+    <EditorFloatingMenu
+      anchor={{ top: caretTop, bottom: caretBottom, left, right: left }}
+      width={Math.min(340, Math.max(160, (window.visualViewport?.width ?? window.innerWidth) - 24))}
+      className="editor-insert-menu w-[min(340px,calc(100vw-24px))] rounded-xl border border-border bg-background shadow-xl py-1"
       onMouseDown={(e) => e.preventDefault()}
     >
+      <div data-editor-insert-menu>
       <p className="px-3 pt-2 pb-1 text-[11px] font-medium text-muted-foreground uppercase tracking-wide">
         {q ? 'Type to filter…' : 'Basic blocks'}
       </p>
@@ -271,6 +234,7 @@ export function EditorInsertMenuPanel({
         <kbd className="px-1 rounded bg-muted font-mono text-[10px]">+</kbd> — insert blocks ·{' '}
         <kbd className="px-1 rounded bg-muted font-mono text-[10px]">Esc</kbd> close
       </p>
-    </div>
+      </div>
+    </EditorFloatingMenu>
   );
 }

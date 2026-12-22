@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { useCompanyStore } from '../store/companyStore';
+import { fetchWorkspaceTaskById } from '../sync/companySync';
 import { fetchWorkspaceNoteById } from '../sync/workspaceContentSync';
 import { subscribeCompanyWorkspace } from '../sync/workspaceCompanyRealtime';
 import { subscribeUserNotifications } from '../sync/userNotifications';
@@ -48,7 +49,11 @@ export function useWorkspaceCompanyRealtime(enabled: boolean) {
           store().removeRemoteWorkspaceFolder(folderId, folderCompanyId);
           scheduleWorkspaceTreeRefresh();
         },
-        onTaskUpsert: (task) => store().applyRemoteWorkspaceTask(task),
+        onTaskUpsert: (task) => {
+          void fetchWorkspaceTaskById(task.id)
+            .then((full) => store().applyRemoteWorkspaceTask(full ?? task))
+            .catch(() => store().applyRemoteWorkspaceTask(task));
+        },
         onTaskDelete: (taskId, folderId) => store().removeRemoteWorkspaceTask(taskId, folderId),
         onNoteChange: (noteId) => {
           void fetchWorkspaceNoteById(noteId).then((note) => {

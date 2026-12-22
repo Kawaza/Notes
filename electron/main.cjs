@@ -203,6 +203,42 @@ function triggerQuickCapture() {
   mainWindow?.webContents.send('quick-capture');
 }
 
+let blankReloadCount = 0;
+let blankCheckTimer = null;
+
+function reloadBlankWindow(reason) {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (blankReloadCount >= 3) {
+    console.warn('Dino window stayed blank after reloads:', reason);
+    return;
+  }
+  blankReloadCount += 1;
+  console.warn('Reloading blank Dino window:', reason);
+  mainWindow.webContents.reload();
+}
+
+function scheduleBlankWindowCheck(delayMs) {
+  if (blankCheckTimer) clearTimeout(blankCheckTimer);
+  blankCheckTimer = setTimeout(() => {
+    blankCheckTimer = null;
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (mainWindow.webContents.isLoading()) return;
+    if (mainWindow.webContents.isCrashed()) {
+      reloadBlankWindow('renderer crashed');
+      return;
+    }
+    mainWindow.webContents
+      .executeJavaScript(
+        'Boolean(document.getElementById("root") && document.getElementById("root").childElementCount)',
+      )
+      .then((hasUi) => {
+        if (hasUi) blankReloadCount = 0;
+        else reloadBlankWindow('empty page');
+      })
+      .catch(() => reloadBlankWindow('page check failed'));
+  }, delayMs);
+}
+
 function createWindow() {
   const ico = taskbarIcoPath();
   mainWindow = new BrowserWindow({
@@ -221,6 +257,22 @@ function createWindow() {
       nodeIntegration: false,
       spellcheck: true,
     },
+  });
+
+  mainWindow.webContents.on('did-fail-load', (_event, code, description, _url, isMainFrame) => {
+    if (!isMainFrame || code === -3) return;
+    console.warn('Dino failed to load:', code, description);
+    reloadBlankWindow('load failed');
+  });
+
+  mainWindow.webContents.on('render-process-gone', (_event, details) => {
+    if (details.reason === 'clean-exit') return;
+    console.warn('Dino renderer stopped:', details.reason);
+    reloadBlankWindow(details.reason || 'renderer gone');
+  });
+
+  mainWindow.webContents.on('did-finish-load', () => {
+    scheduleBlankWindowCheck(5000);
   });
 
   mainWindow.webContents.on('before-input-event', (_event, input) => {
@@ -319,7 +371,10 @@ function createWindow() {
     }
   });
 
-  mainWindow.on('show', () => applyBrandIcons());
+  mainWindow.on('show', () => {
+    applyBrandIcons();
+    scheduleBlankWindowCheck(800);
+  });
   mainWindow.once('ready-to-show', () => applyBrandIcons());
 
   if (process.platform === 'win32') {
@@ -474,6 +529,12 @@ if (gotTheLock) {
       setImmediate(() => app.exit(0));
       return;
     }
+  });
+
+  app.on('child-process-gone', (_event, details) => {
+    if (details.type !== 'GPU') return;
+    console.warn('Dino GPU process stopped:', details.reason);
+    reloadBlankWindow('gpu process gone');
   });
 
   app.on('activate', () => {

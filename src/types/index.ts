@@ -95,15 +95,42 @@ export type Theme = 'light' | 'dark';
 export type ColorPalette = 'default' | 'ocean' | 'forest' | 'sunset' | 'rose' | 'pink' | 'pastel' | 'yellow' | 'sky';
 
 export const SORTABLE_FOLDER_PREFIX = 'sortable-folder-';
+export const SORTABLE_WS_FOLDER_PREFIX = 'sortable-ws-folder-';
 
 export function sortableFolderId(folderId: string) {
   return `${SORTABLE_FOLDER_PREFIX}${folderId}`;
+}
+
+export function sortableWorkspaceFolderId(folderId: string) {
+  return `${SORTABLE_WS_FOLDER_PREFIX}${folderId}`;
 }
 
 export function folderIdFromSortable(sortableId: string) {
   return sortableId.startsWith(SORTABLE_FOLDER_PREFIX)
     ? sortableId.slice(SORTABLE_FOLDER_PREFIX.length)
     : sortableId;
+}
+
+export function workspaceFolderIdFromSortable(sortableId: string) {
+  return sortableId.startsWith(SORTABLE_WS_FOLDER_PREFIX)
+    ? sortableId.slice(SORTABLE_WS_FOLDER_PREFIX.length)
+    : sortableId;
+}
+
+export function isSortableFolderDragId(id: string) {
+  return id.startsWith(SORTABLE_FOLDER_PREFIX) || id.startsWith(SORTABLE_WS_FOLDER_PREFIX);
+}
+
+export function workspaceRootDropId(companyId: string) {
+  return `ws-folder-root-${companyId}`;
+}
+
+export function isWorkspaceRootDropId(id: string) {
+  return id.startsWith('ws-folder-root-');
+}
+
+export function companyIdFromWorkspaceRootDrop(id: string) {
+  return id.slice('ws-folder-root-'.length);
 }
 export const ALL_NOTES_ID = 'all';
 /** Sidebar view: tasks assigned to you (personal + company workspace). */

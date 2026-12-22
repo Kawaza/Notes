@@ -7,7 +7,7 @@ export type ActiveMemberMention = {
 
 /** Finds an in-progress @mention before the caret (same rules as the rich editor). */
 export function findActiveMemberMention(text: string, caret: number): ActiveMemberMention | null {
-  const lookback = Math.min(caret, 64);
+  const lookback = Math.min(caret, 80);
   const slice = text.slice(caret - lookback, caret);
   let at = -1;
   for (let i = slice.length - 1; i >= 0; i--) {
@@ -20,7 +20,7 @@ export function findActiveMemberMention(text: string, caret: number): ActiveMemb
   }
   if (at === -1) return null;
   const query = slice.slice(at + 1);
-  if (/\s/.test(query)) return null;
+  if (query.includes('\n') || query.length > 48) return null;
   return { query: query.toLowerCase(), replaceFrom: caret - lookback + at };
 }
 
@@ -29,7 +29,8 @@ export function filterMemberMentionOptions(
   query: string,
   limit = 8,
 ): MemberMentionSuggestion[] {
-  return members.filter((m) => !query || m.label.toLowerCase().includes(query)).slice(0, limit);
+  const q = query.trim();
+  return members.filter((m) => !q || m.label.toLowerCase().includes(q)).slice(0, limit);
 }
 
 export function insertMemberMentionInText(

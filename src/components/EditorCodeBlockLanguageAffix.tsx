@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Editor } from '@tiptap/core';
 import { Check, ChevronDown, ChevronsDownUp, ChevronsUpDown, Copy, Search } from 'lucide-react';
 import { CODE_LANGUAGE_OPTIONS } from '../constants/codeLanguages';
+import { EditorFloatingMenu } from './editor/EditorFloatingMenu';
 
 function currentLanguage(editor: Editor): string {
   const attrs = editor.getAttributes('codeBlock');
@@ -26,6 +27,7 @@ function findActivePre(editor: Editor): DOMRect | null {
 
 export function EditorCodeBlockLanguageAffix({ editor }: { editor: Editor }) {
   const [open, setOpen] = useState(false);
+  const languageButtonRef = useRef<HTMLButtonElement>(null);
   const [copied, setCopied] = useState(false);
   const [query, setQuery] = useState('');
   const [preRect, setPreRect] = useState<DOMRect | null>(null);
@@ -109,6 +111,7 @@ export function EditorCodeBlockLanguageAffix({ editor }: { editor: Editor }) {
         {copied ? 'Copied' : 'Copy code'}
       </button>
       <button
+        ref={languageButtonRef}
         type="button"
         onClick={() => setOpen((v) => !v)}
         className="flex items-center gap-1 rounded-md border border-border/80 bg-background/95 backdrop-blur-sm px-2 py-1 text-[11px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground shadow-md"
@@ -116,8 +119,12 @@ export function EditorCodeBlockLanguageAffix({ editor }: { editor: Editor }) {
         {label}
         <ChevronDown size={13} className="opacity-70" />
       </button>
-      {open && (
-        <div className="absolute right-0 top-full mt-1 w-56 max-h-72 overflow-hidden rounded-lg border border-border bg-background shadow-xl flex flex-col">
+      {open && languageButtonRef.current && (
+        <EditorFloatingMenu
+          anchor={languageButtonRef.current.getBoundingClientRect()}
+          width={224}
+          className="w-56 rounded-lg border border-border bg-background shadow-xl flex flex-col"
+        >
           <div className="flex items-center gap-2 border-b border-border px-2 py-2">
             <Search size={14} className="text-muted-foreground shrink-0" />
             <input
@@ -154,7 +161,7 @@ export function EditorCodeBlockLanguageAffix({ editor }: { editor: Editor }) {
               <li className="px-3 py-2 text-xs text-muted-foreground">No matches</li>
             )}
           </ul>
-        </div>
+        </EditorFloatingMenu>
       )}
     </div>,
     document.body,

@@ -66,6 +66,27 @@ import {
   workspaceContentMentionsChanged,
 } from '../utils/workspaceContentNotifications';
 
+async function persistWorkspaceFolderLayout(
+  patches: { id: string; order: number; parentId?: string | null }[],
+) {
+  try {
+    const saved = await Promise.all(
+      patches.map((patch) =>
+        updateWorkspaceFolderRow(patch.id, {
+          order: patch.order,
+          ...(patch.parentId !== undefined ? { parentId: patch.parentId } : {}),
+        }),
+      ),
+    );
+    for (const folder of saved) {
+      useCompanyStore.getState().applyRemoteWorkspaceFolder(folder);
+    }
+  } catch (err) {
+    console.error(err);
+    void useCompanyStore.getState().refreshCompanies();
+  }
+}
+
 function companyIdForFolder(
   foldersByCompany: Record<string, WorkspaceFolder[]>,
   folderId: string,
@@ -120,6 +141,11 @@ interface CompanyState {
     options?: { parentId?: string | null; isParent?: boolean },
   ) => Promise<WorkspaceFolder>;
   renameWorkspaceFolder: (folderId: string, name: string) => Promise<void>;
+  reorderWorkspaceFolders: (companyId: string, folderIds: string[]) => void;
+  moveWorkspaceFolder: (
+    folderId: string,
+    target: { parentId: string | null; insertBeforeId?: string },
+  ) => void;
   deleteWorkspaceFolder: (folderId: string) => Promise<void>;
   loadFolderContent: (folderId: string) => Promise<void>;
   loadTasksForFolder: (folderId: string) => Promise<void>;
@@ -228,8 +254,16 @@ export const useCompanyStore = create<CompanyState>((set, get) => ({
 
   loadMyAssignedTasks: async () => {
     try {
+      const prev = get().myAssignedTasks;
       const myAssignedTasks = await fetchMyAssignedWorkspaceTasks();
       set({ myAssignedTasks });
+      if (prev.length > 0) {
+        const prevById = new Map(prev.map((t) => [t.id, t]));
+        for (const task of myAssignedTasks) {
+          const existing = prevById.get(task.id);
+          if (existing) maybeNotifyWorkspaceTaskContent(existing, task);
+        }
+      }
     } catch (err) {
       console.error(err);
     }
@@ -322,6 +356,113 @@ export const useCompanyStore = create<CompanyState>((set, get) => ({
     get().applyRemoteWorkspaceFolder(folder);
   },
 
+  reorderWorkspaceFolders: (companyId, folderIds) => {
+    const list = get().foldersByCompany[companyId] ?? [];
+    const anchor = list.find((f) => f.id === folderIds[0]);
+    if (!anchor || anchor.isParent) return;
+    const now = new Date().toISOString();
+    set((s) => ({
+      foldersByCompany: {
+        ...s.foldersByCompany,
+        [companyId]: (s.foldersByCompany[companyId] ?? []).map((f) => {
+          const order = folderIds.indexOf(f.id);
+          return order >= 0 ? { ...f, order, updatedAt: now } : f;
+        }),
+      },
+    }));
+    void persistWorkspaceFolderLayout(
+      folderIds.map((id, order) => ({ id, order })),
+    );
+  },
+
+  moveWorkspaceFolder: (folderId, target) => {
+    let companyId: string | null = null;
+    let list: WorkspaceFolder[] = [];
+    for (const [cid, folders] of Object.entries(get().foldersByCompany)) {
+      if (folders.some((f) => f.id === folderId)) {
+        companyId = cid;
+        list = folders;
+        break;
+      }
+    }
+    const folder = list.find((f) => f.id === folderId);
+    if (!companyId || !folder || folder.isParent || folder.archived) return;
+
+    const parentId = target.parentId;
+    if (parentId) {
+      const parent = list.find((f) => f.id === parentId);
+      if (!parent || parent.archived || parent.companyId !== companyId) return;
+    }
+
+    const sourceParentId = folder.parentId ?? null;
+    const targetIds = list
+      .filter(
+        (f) =>
+          !f.archived &&
+          !f.isParent &&
+          f.id !== folderId &&
+          (f.parentId ?? null) === parentId,
+      )
+      .sort((a, b) => a.order - b.order)
+      .map((f) => f.id);
+
+    if (target.insertBeforeId && targetIds.includes(target.insertBeforeId)) {
+      targetIds.splice(targetIds.indexOf(target.insertBeforeId), 0, folderId);
+    } else {
+      targetIds.push(folderId);
+    }
+
+    const sourceIds =
+      sourceParentId === parentId
+        ? targetIds
+        : list
+            .filter(
+              (f) =>
+                !f.archived &&
+                !f.isParent &&
+                f.id !== folderId &&
+                (f.parentId ?? null) === sourceParentId,
+            )
+            .sort((a, b) => a.order - b.order)
+            .map((f) => f.id);
+
+    const now = new Date().toISOString();
+    const movedCompanyId = companyId;
+    set((s) => ({
+      foldersByCompany: {
+        ...s.foldersByCompany,
+        [movedCompanyId]: (s.foldersByCompany[movedCompanyId] ?? []).map((f) => {
+          if (f.id === folderId) {
+            return { ...f, parentId, order: targetIds.indexOf(folderId), updatedAt: now };
+          }
+          if (f.isParent || f.archived) return f;
+          const scope = f.parentId ?? null;
+          if (scope === parentId) {
+            const order = targetIds.indexOf(f.id);
+            if (order >= 0) return { ...f, order, updatedAt: now };
+          }
+          if (scope === sourceParentId && sourceParentId !== parentId) {
+            const order = sourceIds.indexOf(f.id);
+            if (order >= 0) return { ...f, order, updatedAt: now };
+          }
+          return f;
+        }),
+      },
+    }));
+
+    const patches: { id: string; order: number; parentId?: string | null }[] = targetIds.map(
+      (id, order) => ({
+        id,
+        order,
+        ...(id === folderId && sourceParentId !== parentId ? { parentId } : {}),
+      }),
+    );
+    if (sourceParentId !== parentId) {
+      sourceIds.forEach((id, order) => patches.push({ id, order }));
+    }
+    void persistWorkspaceFolderLayout(patches);
+  },
+
   deleteWorkspaceFolder: async (folderId) => {
     await deleteWorkspaceFolderRow(folderId);
     await get().refreshCompanies();
@@ -343,6 +484,8 @@ export const useCompanyStore = create<CompanyState>((set, get) => ({
     inFlightFolderLoads.add(folderId);
     try {
       await ensureFreshSession();
+      const prevNotes = get().notesByFolder[folderId];
+      const prevTasks = get().tasksByFolder[folderId];
       const [{ notes, links, secrets }, tasks] = await Promise.all([
         fetchWorkspaceFolderContent(folderId),
         fetchWorkspaceTasks(folderId),
@@ -354,6 +497,20 @@ export const useCompanyStore = create<CompanyState>((set, get) => ({
         tasksByFolder: { ...s.tasksByFolder, [folderId]: tasks },
         error: null,
       }));
+      if (prevNotes) {
+        const prevById = new Map(prevNotes.map((n) => [n.id, n]));
+        for (const note of notes) {
+          const existing = prevById.get(note.id);
+          if (existing) maybeNotifyWorkspaceNoteContent(existing, note);
+        }
+      }
+      if (prevTasks) {
+        const prevById = new Map(prevTasks.map((t) => [t.id, t]));
+        for (const task of tasks) {
+          const existing = prevById.get(task.id);
+          if (existing) maybeNotifyWorkspaceTaskContent(existing, task);
+        }
+      }
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Could not load folder';
       set({ error: message });
@@ -363,8 +520,16 @@ export const useCompanyStore = create<CompanyState>((set, get) => ({
   },
 
   loadTasksForFolder: async (folderId) => {
+    const prevTasks = get().tasksByFolder[folderId];
     const tasks = await fetchWorkspaceTasks(folderId);
     set((s) => ({ tasksByFolder: { ...s.tasksByFolder, [folderId]: tasks } }));
+    if (prevTasks) {
+      const prevById = new Map(prevTasks.map((t) => [t.id, t]));
+      for (const task of tasks) {
+        const existing = prevById.get(task.id);
+        if (existing) maybeNotifyWorkspaceTaskContent(existing, task);
+      }
+    }
   },
 
   createTaskInFolder: (companyId, folderId, options) => {
@@ -464,10 +629,12 @@ export const useCompanyStore = create<CompanyState>((set, get) => ({
             }
           : t;
       return {
-        tasksByFolder: {
-          ...s.tasksByFolder,
-          [folderId!]: (s.tasksByFolder[folderId!] ?? []).map(patchRow),
-        },
+        tasksByFolder: s.tasksByFolder[folderId!]
+          ? {
+              ...s.tasksByFolder,
+              [folderId!]: s.tasksByFolder[folderId!]!.map(patchRow),
+            }
+          : s.tasksByFolder,
         myAssignedTasks: s.myAssignedTasks.map(patchRow),
       };
     });
@@ -549,10 +716,12 @@ export const useCompanyStore = create<CompanyState>((set, get) => ({
         : t;
 
     set((s) => ({
-      tasksByFolder: {
-        ...s.tasksByFolder,
-        [folderId!]: (s.tasksByFolder[folderId!] ?? []).map(apply),
-      },
+      tasksByFolder: s.tasksByFolder[folderId!]
+        ? {
+            ...s.tasksByFolder,
+            [folderId!]: s.tasksByFolder[folderId!]!.map(apply),
+          }
+        : s.tasksByFolder,
       myAssignedTasks: nextArchived
         ? s.myAssignedTasks.filter((t) => t.id !== taskId)
         : s.myAssignedTasks.map(apply),
@@ -1000,7 +1169,9 @@ export const useCompanyStore = create<CompanyState>((set, get) => ({
   applyRemoteWorkspaceTask: (task) => {
     const userId = useAuthStore.getState().user?.id ?? null;
     const folderId = task.folderId;
-    const existingBefore = get().tasksByFolder[folderId]?.find((t) => t.id === task.id);
+    const existingBefore =
+      get().tasksByFolder[folderId]?.find((t) => t.id === task.id) ??
+      get().myAssignedTasks.find((t) => t.id === task.id);
     const staleRemote =
       existingBefore &&
       (existingBefore.updatedAt > task.updatedAt ||
@@ -1049,6 +1220,7 @@ export const useCompanyStore = create<CompanyState>((set, get) => ({
     const mentionContentChanged = workspaceContentMentionsChanged(
       existingBefore?.content ?? '',
       task.content ?? '',
+      task.companyId,
     );
     if (!staleRemote) {
       maybeNotifyWorkspaceTaskAssigned(existingBefore, task);

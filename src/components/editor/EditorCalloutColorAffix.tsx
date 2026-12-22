@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Editor } from '@tiptap/core';
 import { ChevronDown } from 'lucide-react';
@@ -7,6 +7,7 @@ import {
   calloutBackgroundStyle,
   type CalloutBackgroundId,
 } from './calloutConstants';
+import { EditorFloatingMenu } from './EditorFloatingMenu';
 
 function editorIsDarkTheme(): boolean {
   return document.documentElement.classList.contains('dark');
@@ -27,6 +28,7 @@ function activeCalloutRect(editor: Editor): DOMRect | null {
 export function EditorCalloutColorAffix({ editor }: { editor: Editor }) {
   const [rect, setRect] = useState<DOMRect | null>(null);
   const [open, setOpen] = useState(false);
+  const buttonRef = useRef<HTMLButtonElement>(null);
   const dark = editorIsDarkTheme();
   const background = (editor.getAttributes('callout').background as string) || 'grey';
   const label = CALLOUT_BACKGROUNDS.find((item) => item.id === background)?.label ?? 'Color';
@@ -63,6 +65,7 @@ export function EditorCalloutColorAffix({ editor }: { editor: Editor }) {
       onMouseDown={(e) => e.preventDefault()}
     >
       <button
+        ref={buttonRef}
         type="button"
         onClick={() => setOpen((value) => !value)}
         className="flex items-center gap-1 rounded-md border border-border/80 bg-background/95 backdrop-blur-sm px-2 py-1 text-[11px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground shadow-md"
@@ -74,8 +77,12 @@ export function EditorCalloutColorAffix({ editor }: { editor: Editor }) {
         {label}
         <ChevronDown size={13} className="opacity-70" />
       </button>
-      {open && (
-        <div className="absolute right-0 top-full mt-1 w-44 rounded-lg border border-border bg-background shadow-xl py-1">
+      {open && buttonRef.current && (
+        <EditorFloatingMenu
+          anchor={buttonRef.current.getBoundingClientRect()}
+          width={176}
+          className="w-44 rounded-lg border border-border bg-background shadow-xl py-1"
+        >
           <p className="px-3 pt-1 pb-1 text-[10px] font-medium text-muted-foreground">Color</p>
           {CALLOUT_BACKGROUNDS.map((preset) => (
             <button
@@ -100,7 +107,7 @@ export function EditorCalloutColorAffix({ editor }: { editor: Editor }) {
               {preset.label}
             </button>
           ))}
-        </div>
+        </EditorFloatingMenu>
       )}
     </div>,
     document.body,

@@ -11,7 +11,10 @@ import {
   FOLDER_ROOT_DROP_ID,
   isNoteFolderDroppableId,
   isParentDropId,
+  isSortableFolderDragId,
+  isWorkspaceRootDropId,
   SORTABLE_FOLDER_PREFIX,
+  SORTABLE_WS_FOLDER_PREFIX,
 } from '../types';
 import { dndLog } from './dndDebug';
 
@@ -24,6 +27,7 @@ function isSectionHeaderDropZone(id: string) {
   return (
     id === ARCHIVE_DROP_ID ||
     id === FOLDER_ROOT_DROP_ID ||
+    isWorkspaceRootDropId(id) ||
     (isParentDropId(id) && !id.endsWith('-body'))
   );
 }
@@ -33,6 +37,7 @@ function isParentBodyDropZone(id: string) {
 }
 
 function isSortableFolderTarget(id: string, activeId: string) {
+  if (id.startsWith(SORTABLE_WS_FOLDER_PREFIX)) return id !== activeId;
   if (id.startsWith(SORTABLE_FOLDER_PREFIX)) return id !== activeId;
   if (isNoteFolderDroppableId(id)) {
     return `${SORTABLE_FOLDER_PREFIX}${id.slice('folder-'.length)}` !== activeId;
@@ -41,7 +46,11 @@ function isSortableFolderTarget(id: string, activeId: string) {
 }
 
 function isFolderRowTarget(id: string) {
-  return id.startsWith(SORTABLE_FOLDER_PREFIX) || isNoteFolderDroppableId(id);
+  return (
+    id.startsWith(SORTABLE_WS_FOLDER_PREFIX) ||
+    id.startsWith(SORTABLE_FOLDER_PREFIX) ||
+    isNoteFolderDroppableId(id)
+  );
 }
 
 /** Map note drop ids on folder rows to sortable folder ids during folder drags. */
@@ -138,7 +147,7 @@ function resolveHits(
 
 export const folderDragCollisionDetection: CollisionDetection = (args) => {
   const activeId = String(args.active.id);
-  const isFolderDrag = activeId.startsWith(SORTABLE_FOLDER_PREFIX);
+  const isFolderDrag = isSortableFolderDragId(activeId);
   return resolveHits(args, activeId, isFolderDrag);
 };
 
@@ -148,7 +157,7 @@ export function resolveFolderDragOverId(
   lastOverId: string | null,
 ): string | null {
   const activeId = String(event.active.id);
-  const isFolderDrag = activeId.startsWith(SORTABLE_FOLDER_PREFIX);
+  const isFolderDrag = isSortableFolderDragId(activeId);
   const candidates: string[] = [];
 
   // Prefer last hover — pointer can snap to a different target on release.
