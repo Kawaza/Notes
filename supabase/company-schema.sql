@@ -28,6 +28,7 @@ create table if not exists public.workspace_folders (
   is_parent boolean not null default false,
   sort_order integer not null default 0,
   archived boolean not null default false,
+  hidden boolean not null default false,
   calendar_color text default 'blue',
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()

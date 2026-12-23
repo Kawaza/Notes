@@ -25,6 +25,7 @@ export function mapWorkspaceFolderRow(row: Record<string, unknown>): WorkspaceFo
     isParent: Boolean(row.is_parent),
     order: (row.sort_order as number) ?? 0,
     archived: Boolean(row.archived),
+    hidden: Boolean(row.hidden),
     calendarColor: (row.calendar_color as string) ?? 'blue',
     createdAt: row.created_at as string,
     updatedAt: row.updated_at as string,

@@ -51,6 +51,7 @@ export interface WorkspaceFolder {
   isParent: boolean;
   order: number;
   archived: boolean;
+  hidden: boolean;
   calendarColor?: string;
   createdAt: string;
   updatedAt: string;

@@ -8,6 +8,8 @@ import {
   MoreVertical,
   Plus,
   Archive,
+  EyeOff,
+  Eye,
   Pencil,
   Trash2,
 } from 'lucide-react';
@@ -20,6 +22,7 @@ import type { Company, WorkspaceFolder } from '../types/company';
 import { workspaceFolderSelectionId } from '../types/company';
 import { sortableWorkspaceFolderId, workspaceRootDropId } from '../types';
 import {
+  isWorkspaceFolderHiddenInTree,
   workspaceFolderCount,
   workspaceFolderDepth,
   workspaceNoteFolders,
@@ -54,16 +57,38 @@ function writeWorkspaceOpen(companyId: string, open: boolean) {
   }
 }
 
+function workspaceShowHiddenKey(companyId: string) {
+  return `sidebar-workspace-show-hidden-${companyId}`;
+}
+
+function readWorkspaceShowHidden(companyId: string): boolean {
+  try {
+    return localStorage.getItem(workspaceShowHiddenKey(companyId)) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writeWorkspaceShowHidden(companyId: string, show: boolean) {
+  try {
+    localStorage.setItem(workspaceShowHiddenKey(companyId), show ? '1' : '0');
+  } catch {
+    /* ignore */
+  }
+}
+
 function WorkspaceFolderRow({
   folder,
   depth,
   allFolders,
   companyId,
+  showHidden,
 }: {
   folder: WorkspaceFolder;
   depth: number;
   allFolders: WorkspaceFolder[];
   companyId: string;
+  showHidden: boolean;
 }) {
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
   const [overflowOpen, setOverflowOpen] = useState(false);
@@ -79,6 +104,8 @@ function WorkspaceFolderRow({
   const renameWorkspaceFolder = useCompanyStore((s) => s.renameWorkspaceFolder);
   const deleteWorkspaceFolder = useCompanyStore((s) => s.deleteWorkspaceFolder);
   const archiveWorkspaceFolder = useCompanyStore((s) => s.archiveWorkspaceFolder);
+  const hideWorkspaceFolder = useCompanyStore((s) => s.hideWorkspaceFolder);
+  const unhideWorkspaceFolder = useCompanyStore((s) => s.unhideWorkspaceFolder);
 
   const selectionId = workspaceFolderSelectionId(folder.id);
   const isSelected = selectedFolderId === selectionId;
@@ -101,8 +128,17 @@ function WorkspaceFolderRow({
     opacity: isDragging ? 0.35 : 1,
   };
 
+  const byId = Object.fromEntries(allFolders.map((f) => [f.id, f]));
+  const isHidden = isWorkspaceFolderHiddenInTree(folder, byId);
+
   const childFolders = allFolders
-    .filter((f) => f.parentId === folder.id && !f.isParent && !f.archived)
+    .filter(
+      (f) =>
+        f.parentId === folder.id &&
+        !f.isParent &&
+        !f.archived &&
+        (showHidden || !isWorkspaceFolderHiddenInTree(f, byId)),
+    )
     .sort((a, b) => a.order - b.order);
 
   const menuItems: {
@@ -118,6 +154,17 @@ function WorkspaceFolderRow({
     },
   ];
   if (!folder.isParent) {
+    menuItems.push({
+      label: folder.hidden ? 'Unhide Folder' : 'Hide',
+      icon: folder.hidden ? <Eye size={14} /> : <EyeOff size={14} />,
+      onClick: () => {
+        void (folder.hidden ? unhideWorkspaceFolder(folder.id) : hideWorkspaceFolder(folder.id)).catch(
+          (err) => {
+            window.alert(err instanceof Error ? err.message : 'Could not update folder');
+          },
+        );
+      },
+    });
     menuItems.push({
       label: 'Archive',
       icon: <Archive size={14} />,
@@ -137,7 +184,11 @@ function WorkspaceFolderRow({
         ref={setNodeRef}
         style={{ ...style, paddingLeft: `${4 + depth * 14}px` }}
         className={`group flex items-center gap-1 rounded-lg py-1.5 pr-2 text-sm cursor-pointer ${
-          isSelected ? 'bg-accent text-accent-foreground' : 'hover:bg-muted text-foreground/80'
+          isSelected
+            ? 'bg-accent text-accent-foreground'
+            : isHidden
+              ? 'hover:bg-muted text-foreground/40'
+              : 'hover:bg-muted text-foreground/80'
         }`}
         onClick={() => !editing && selectFolder(selectionId)}
         onContextMenu={(e) => {
@@ -157,7 +208,7 @@ function WorkspaceFolderRow({
             <GripVertical size={12} />
           </button>
         )}
-        <FolderOpen size={14} className="shrink-0 opacity-60" />
+        <FolderOpen size={14} className={`shrink-0 ${isHidden ? 'opacity-35' : 'opacity-60'}`} />
         {editing ? (
           <input
             autoFocus
@@ -215,6 +266,7 @@ function WorkspaceFolderRow({
               depth={depth + 1}
               allFolders={allFolders}
               companyId={companyId}
+              showHidden={showHidden}
             />
           ))}
         </SortableContext>
@@ -254,6 +306,7 @@ function WorkspaceSection({
   folders: WorkspaceFolder[];
 }) {
   const [open, setOpen] = useState(() => readWorkspaceOpen(company.id));
+  const [showHidden, setShowHidden] = useState(() => readWorkspaceShowHidden(company.id));
   const [showMenu, setShowMenu] = useState(false);
   const [addFolderOpen, setAddFolderOpen] = useState(false);
   const [addFolderBusy, setAddFolderBusy] = useState(false);
@@ -266,7 +319,9 @@ function WorkspaceSection({
   const rows = useMemo(() => {
     const all = folders.filter((f) => !f.archived);
     const byId = Object.fromEntries(all.map((f) => [f.id, f]));
-    const noteFolders = workspaceNoteFolders(all).sort((a, b) => a.order - b.order);
+    const noteFolders = workspaceNoteFolders(all, { includeHidden: showHidden }).sort(
+      (a, b) => a.order - b.order,
+    );
     const roots = noteFolders.filter((f) => {
       if (!f.parentId) return true;
       const parent = byId[f.parentId];
@@ -277,7 +332,7 @@ function WorkspaceSection({
       folder,
       depth: workspaceFolderDepth(folder, byId),
     }));
-  }, [folders]);
+  }, [folders, showHidden]);
 
   const toggleOpen = () => {
     setOpen((value) => {
@@ -345,18 +400,35 @@ function WorkspaceSection({
             depth={depth}
             allFolders={folders}
             companyId={company.id}
+            showHidden={showHidden}
           />
         ))}
       </SortableContext>
     )}
     {open && rows.length === 0 && (
-      <p className="px-5 py-1 text-xs text-muted-foreground">No shared folders yet — use + to add one</p>
+      <p className="px-5 py-1 text-xs text-muted-foreground">
+        {folders.some((f) => !f.archived && !f.isParent && f.hidden)
+          ? 'Hidden folders are not shown — use + to show them'
+          : 'No shared folders yet — use + to add one'}
+      </p>
     )}
     {showMenu && (
       <CompanySectionMenu
         anchorRef={addRef}
         onClose={() => setShowMenu(false)}
         onAddFolder={() => setAddFolderOpen(true)}
+        showHiddenFolders={showHidden}
+        onToggleHiddenFolders={() => {
+          setShowHidden((value) => {
+            const next = !value;
+            writeWorkspaceShowHidden(company.id, next);
+            if (next && !open) {
+              setOpen(true);
+              writeWorkspaceOpen(company.id, true);
+            }
+            return next;
+          });
+        }}
       />
     )}
     {addFolderOpen &&

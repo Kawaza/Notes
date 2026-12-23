@@ -169,6 +169,8 @@ interface CompanyState {
   restoreWorkspaceNote: (noteId: string) => Promise<void>;
   archiveWorkspaceFolder: (folderId: string) => Promise<void>;
   restoreWorkspaceFolder: (folderId: string) => Promise<void>;
+  hideWorkspaceFolder: (folderId: string) => Promise<void>;
+  unhideWorkspaceFolder: (folderId: string) => Promise<void>;
   deleteWorkspaceTask: (taskId: string) => Promise<void>;
   getCompanyMembers: (companyId: string) => CompanyMember[];
   loadCompanyMembers: (companyId: string) => Promise<void>;
@@ -832,6 +834,16 @@ export const useCompanyStore = create<CompanyState>((set, get) => ({
     });
   },
 
+  hideWorkspaceFolder: async (folderId) => {
+    const folder = await updateWorkspaceFolderRow(folderId, { hidden: true });
+    get().applyRemoteWorkspaceFolder(folder);
+  },
+
+  unhideWorkspaceFolder: async (folderId) => {
+    const folder = await updateWorkspaceFolderRow(folderId, { hidden: false });
+    get().applyRemoteWorkspaceFolder(folder);
+  },
+
   deleteWorkspaceTask: async (taskId) => {
     let folderId: string | null = null;
     for (const [fid, tasks] of Object.entries(get().tasksByFolder)) {
@@ -1127,6 +1139,7 @@ export const useCompanyStore = create<CompanyState>((set, get) => ({
           existing.isParent === folder.isParent &&
           existing.order === folder.order &&
           existing.archived === folder.archived &&
+          existing.hidden === folder.hidden &&
           existing.calendarColor === folder.calendarColor
         ) {
           return s;

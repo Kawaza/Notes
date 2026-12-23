@@ -70,6 +70,7 @@ function mapFolder(row: Record<string, unknown>): WorkspaceFolder {
     isParent: Boolean(row.is_parent),
     order: (row.sort_order as number) ?? 0,
     archived: Boolean(row.archived),
+    hidden: Boolean(row.hidden),
     calendarColor: (row.calendar_color as string) ?? 'blue',
     createdAt: row.created_at as string,
     updatedAt: row.updated_at as string,
@@ -326,7 +327,7 @@ export async function deleteWorkspaceFolderSecretRow(secretId: string): Promise<
 
 export async function updateWorkspaceFolderRow(
   folderId: string,
-  patch: Partial<Pick<WorkspaceFolder, 'name' | 'parentId' | 'isParent' | 'order' | 'calendarColor' | 'archived'>>,
+  patch: Partial<Pick<WorkspaceFolder, 'name' | 'parentId' | 'isParent' | 'order' | 'calendarColor' | 'archived' | 'hidden'>>,
 ): Promise<WorkspaceFolder> {
   if (!supabase) throw new Error('Cloud sync required');
   const row: Record<string, unknown> = { updated_at: new Date().toISOString() };
@@ -336,6 +337,7 @@ export async function updateWorkspaceFolderRow(
   if (patch.order !== undefined) row.sort_order = patch.order;
   if (patch.calendarColor !== undefined) row.calendar_color = patch.calendarColor;
   if (patch.archived !== undefined) row.archived = patch.archived;
+  if (patch.hidden !== undefined) row.hidden = patch.hidden;
   const { data, error } = await supabase
     .from('workspace_folders')
     .update(row)

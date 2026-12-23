@@ -1,14 +1,18 @@
 import { useEffect, useRef } from 'react';
-import { FolderOpen } from 'lucide-react';
+import { Eye, EyeOff, FolderOpen } from 'lucide-react';
 
 export function CompanySectionMenu({
   anchorRef,
   onClose,
   onAddFolder,
+  showHiddenFolders,
+  onToggleHiddenFolders,
 }: {
   anchorRef: React.RefObject<HTMLElement | null>;
   onClose: () => void;
   onAddFolder: () => void;
+  showHiddenFolders: boolean;
+  onToggleHiddenFolders: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
 
@@ -48,6 +52,21 @@ export function CompanySectionMenu({
       >
         <FolderOpen size={15} className="text-muted-foreground" />
         Add shared folder
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          onToggleHiddenFolders();
+          onClose();
+        }}
+        className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-left hover:bg-muted cursor-pointer"
+      >
+        {showHiddenFolders ? (
+          <EyeOff size={15} className="text-muted-foreground" />
+        ) : (
+          <Eye size={15} className="text-muted-foreground" />
+        )}
+        {showHiddenFolders ? 'Hide Hidden Folders' : 'Show Hidden Folders'}
       </button>
     </div>
   );
